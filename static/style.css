@@ -36,8 +36,16 @@ input:not([type="hidden"]), textarea {
     resize: vertical;
 }
 
+textarea::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+
 /* Keep keyboard focus visible against the input background. */
-input:not([type="hidden"]):focus-visible, textarea:focus-visible {
+input:not([type="hidden"]):focus-visible,
+select:focus-visible,
+textarea:focus,
+button:focus-visible {
     border-color: var(--color-focus-border);
     outline: 2px solid var(--color-focus-border);
     outline-offset: 2px;
@@ -173,6 +181,12 @@ button:disabled {
 @media (max-width: 600px) {
     .container {
         margin: 20px auto;
+        padding: var(--space-4);
+        overflow-wrap: anywhere;
+    }
+
+    form,
+    .resume-review .resume-text {
         padding: var(--space-4);
     }
 }
