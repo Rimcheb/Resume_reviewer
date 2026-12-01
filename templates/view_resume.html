@@ -4,7 +4,7 @@
 {% block content %}
 <div class="resume-review">
     <header class="page-heading"><div>
-        <p><a class="back-link" href="{{ url_for('resumes.feed') }}">Back to browse</a></p>
+        <p><a class="back-link" href="{{ back_url }}">{{ back_label }}</a></p>
         <h1>{{ resume.target_field or "Review Resume" }}</h1>
         <p>Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
         <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>

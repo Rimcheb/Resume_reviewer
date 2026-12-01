@@ -2,7 +2,7 @@
 {% block title %}{{ "My Resumes" if is_mine else "Browse Resumes" }} | Resume Reviewer{% endblock %}
 {% block content %}
 <header class="page-heading"><div><h1>{{ "My Resumes" if is_mine else "Browse Resumes" }}</h1>
-<p>Newest submissions appear first. Choose a request in a field you can help with.</p></div></header>
+<p>{{ "Manage your résumés and check feedback. Newest submissions appear first." if is_mine else "Newest submissions appear first. Choose a request in a field you can help with." }}</p></div></header>
 <form class="card editor filter-form" method="get" action="{{ url_for(endpoint) }}">
     <label for="field">Filter by target field</label>
     <select id="field" name="field">
@@ -17,7 +17,7 @@
 <div class="resume-list">
 {% for resume in resumes %}
 <article class="card resume-summary">
-    <h3><a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">{{ resume.target_field or "Resume" }} #{{ resume.id }}</a></h3>
+    <h3><a href="{{ url_for('resumes.detail', resume_id=resume.id, return_to=url_for(endpoint, page=page, field=target_field)) }}">{{ resume.target_field or "Resume" }} #{{ resume.id }}</a></h3>
     {% if resume.user_id == g.user.id %}<span class="badge">Your résumé</span>{% endif %}
     <p class="note">Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
     <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>
