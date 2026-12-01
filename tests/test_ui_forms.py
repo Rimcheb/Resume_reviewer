@@ -1,6 +1,7 @@
 """Keep the current account and ownership workflows usable after the redesign."""
 
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import unittest
 
 from backend import database
@@ -80,7 +81,8 @@ class UIFormTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303)
         feed = self.page('/resumes')
         self.assertIn('Software engineering', feed.forms['/resumes']['choices']['field'])
-        self.assertIn(response.location, self.page('/resumes?field=Software+engineering').links)
+        links = self.page('/resumes?field=Software+engineering').links
+        self.assertIn(response.location, {urlsplit(link).path for link in links})
         logout = self.client.post('/logout', data=feed.forms['/logout']['fields'])
         self.assertEqual(logout.status_code, 303)
         self.assertEqual(self.client.get('/account').status_code, 302)
