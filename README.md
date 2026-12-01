@@ -4,7 +4,7 @@ This is for CS162's final assignment.
 
 Get honest, specific feedback on your résumé from peers who know your field, and give feedback in return.
 
-[Live app](https://resumereviewer.pythonanywhere.com/)
+[User-testing app](https://resume-reviewer-testing.vercel.app/)
 
 
 [Write up and Analysis](https://docs.google.com/document/d/1GaK4-kPtZVnA47MxypeM9CTyszr_W4Uas1ApG-ajEgU/edit?tab=t.0#heading=h.qcmfzo2b1jwy)
@@ -23,6 +23,14 @@ targeting and what you want feedback on, and other members review it.
 - **Rate** feedback on your own résumé as helpful or not helpful.
 - **Reputation:** each reviewer has a page showing how often their feedback was rated helpful.
 - **Edit or delete** your own résumés and comments at any time.
+
+## Docker services for the class demo
+
+See [DOCKER.md](DOCKER.md) to run the web/login app, resume-and-feedback API,
+and Postgres together with Docker Compose. It includes private setup, health
+checks, a two-user verification script, and backup/recovery instructions.
+The same blue UI is used locally; the Docker database is separate from the
+public user-testing site.
 
 ## Flask foundation setup
 

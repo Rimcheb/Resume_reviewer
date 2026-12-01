@@ -1,0 +1,56 @@
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:${APP_PORT:-5001}:10000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Run python3 scripts/setup_docker_env.py first}
+      COOKIE_SECURE: "false"
+      DATABASE_URL: postgresql://resume:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/resume_reviewer
+      FEEDBACK_API_URL: http://feedback:10000
+      FEEDBACK_API_KEY: ${FEEDBACK_API_KEY:?Set FEEDBACK_API_KEY in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+      feedback:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  feedback:
+    build: .
+    command: ["waitress-serve", "--call", "--listen=0.0.0.0:10000", "--threads=4", "backend.feedback_api:create_app"]
+    environment:
+      DATABASE_URL: postgresql://resume:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/resume_reviewer
+      FEEDBACK_API_KEY: ${FEEDBACK_API_KEY:?Set FEEDBACK_API_KEY in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 5
+      start_period: 10s
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: resume
+      POSTGRES_DB: resume_reviewer
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resume -d resume_reviewer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres-data:
