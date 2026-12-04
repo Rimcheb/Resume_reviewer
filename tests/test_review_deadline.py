@@ -9,6 +9,8 @@ from sqlalchemy.exc import OperationalError
 from backend.app import create_app
 from backend import database, sqlite_storage
 
+REVIEW = {'clarity': 'Fix typos', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact', 'line': '1'}
+
 
 class ReviewDeadlineTests(unittest.TestCase):
     def setUp(self):
@@ -25,6 +27,9 @@ class ReviewDeadlineTests(unittest.TestCase):
             self.other = database.create_user('other@example.com', 'x', 'Kim')['id']
             self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
         self.client = self.login(self.peer)
+        timed = mock.patch('backend.comments.review_seconds', return_value=600)  # past the 5-minute minimum (#97)
+        timed.start()
+        self.addCleanup(timed.stop)
 
     def login(self, user_id):
         client = self.app.test_client()
@@ -45,12 +50,12 @@ class ReviewDeadlineTests(unittest.TestCase):
     def test_late_review_counts_as_missed_without_any_page_visit(self):
         self.client.post(f'/resumes/{self.resume}/claim')
         self.raw("UPDATE review_claims SET due_at = datetime('now', '-1 minute')")  # deadline passed, nobody browsed
-        self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Late review'})
+        self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         self.assertEqual((self.reliability()['done'], self.reliability()['expired']), (0, 1))
 
     def test_on_time_review_counts_as_done(self):
         self.client.post(f'/resumes/{self.resume}/claim')
-        self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'On time'})
+        self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         self.assertEqual((self.reliability()['done'], self.reliability()['expired']), (1, 0))
 
     def test_competing_claim_gets_already_claimed_not_500(self):
@@ -59,12 +64,12 @@ class ReviewDeadlineTests(unittest.TestCase):
         locker.execute(f"INSERT INTO review_claims (resume_id, reviewer_id, due_at) "
                        f"VALUES ({self.resume}, {self.other}, datetime('now', '+48 hours'))")
         try:
-            response = self.client.post(f'/resumes/{self.resume}/claim', follow_redirects=True)
+            response = self.client.post(f'/resumes/{self.resume}/claim')  # the claim itself, while locked
         finally:
             locker.execute('COMMIT')
             locker.close()
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('already reviewing', response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 303)
+        self.assertIn('already reviewing', self.client.get(response.headers['Location']).get_data(as_text=True))
         response = self.client.post(f'/resumes/{self.resume}/claim', follow_redirects=True)  # after it committed
         self.assertIn('already reviewing', response.get_data(as_text=True))
 
@@ -72,17 +77,17 @@ class ReviewDeadlineTests(unittest.TestCase):
         self.client.post(f'/resumes/{self.resume}/claim')
         with mock.patch.object(sqlite_storage, 'case', side_effect=OperationalError('settle', {}, Exception())):
             with self.assertRaises(OperationalError):
-                self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Review'})
+                self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         with self.app.app_context():
             self.assertEqual(database.list_comments(self.resume), [])
-        self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Review'})
+        self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         with self.app.app_context():
             self.assertEqual(len(database.list_comments(self.resume)), 1)
         self.assertEqual(self.reliability()['done'], 1)
 
     def test_on_time_waits_for_three_resolved_claims(self):
         self.client.post(f'/resumes/{self.resume}/claim')
-        self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Review'})
+        self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         page = self.login(self.owner).get(f'/reviewers/{self.peer}').get_data(as_text=True)
         self.assertIn('finished or missed claims (1 so far)', page)
         self.assertNotIn('(100%)', page)

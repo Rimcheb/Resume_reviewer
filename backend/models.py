@@ -20,6 +20,10 @@ class User(Base):
     email = Column(Text, nullable=False, unique=True)
     display_name = Column(Text, nullable=False, server_default="")
     password_hash = Column(Text, nullable=False)
+    # Fields from FIELDS this member can review, one per line (a short, fixed list).
+    review_fields = Column(Text, nullable=False, server_default="")
+    # Only ever goes up, so deleting a resume does not free a post for reuse.
+    resumes_posted = Column(Integer, nullable=False, server_default="0")
     __table_args__ = (CheckConstraint(func.length(func.trim(email)) > 0),)
 
 
@@ -33,6 +37,7 @@ class Resume(Base):
     created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
     target_field = Column(Text, nullable=False, server_default="")
     feedback_request = Column(Text, nullable=False, server_default="")
+    share_token = Column(Text)  # set = private: hidden from the feed, readable via its share link
     __table_args__ = (
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_resumes_created_at_id", "created_at", "id"),
@@ -52,6 +57,9 @@ class Comment(Base):
     # Set by the resume owner when advice pushes them to exaggerate or invent results.
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")
     created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    review_seconds = Column(Integer)  # time from opening the resume to posting; None for follow-ups
+    line_number = Column(Integer)  # resume line the comment is about; None for follow-ups
+    line_text = Column(Text)  # that line's text when reviewed, to notice later edits
     __table_args__ = (
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_comments_resume_author", "resume_id", "author_id"),
@@ -79,6 +87,35 @@ class ReviewClaim(Base):
         Index("ix_review_claims_one_open", "resume_id", unique=True, sqlite_where=text("status = 'open'")),
         Index("ix_review_claims_reviewer", "reviewer_id", "status"),
     )
+
+
+class ReviewStart(Base):
+    """When a member first opened a resume to review it; removed once the review is posted.
+
+    Kept on the server, not in the session cookie, so an old cookie cannot be replayed
+    to skip the minimum review time.
+    """
+
+    __tablename__ = "review_starts"
+    id = Column(Integer, primary_key=True)
+    resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
+    reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    started_at = Column(Integer, nullable=False)  # Unix seconds
+    __table_args__ = (UniqueConstraint("resume_id", "reviewer_id"),)
+
+
+class ReviewCredit(Base):
+    """A resume this member reviewed for someone else; earns them one resume post.
+
+    resume_id has no foreign key on purpose: when the owner deletes the resume it is set
+    to NULL, so the credit stays and a later resume that reuses the id is credited anew.
+    """
+
+    __tablename__ = "review_credits"
+    id = Column(Integer, primary_key=True)
+    reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    resume_id = Column(Integer)
+    __table_args__ = (UniqueConstraint("reviewer_id", "resume_id"),)  # NULLs never clash
 
 
 class CommentRating(Base):

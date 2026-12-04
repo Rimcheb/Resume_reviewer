@@ -10,8 +10,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from backend.fields import normalize_field
-from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, User
+from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, ReviewCredit, ReviewStart, User
 from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command
+from sqlalchemy.dialects.sqlite import insert
 
 
 def configure_connection(connection, connection_record):
@@ -79,7 +80,8 @@ def user_data(user):
     if user is None:
         return None
     return {"id": user.id, "email": user.email, "password_hash": user.password_hash,
-            "display_name": user.display_name or "Reviewer"}
+            "display_name": user.display_name or "Reviewer",
+            "review_fields": [field for field in user.review_fields.split("\n") if field]}
 
 
 def get_user_by_email(email):
@@ -93,10 +95,11 @@ def get_user_by_id(user_id):
     return user_data(get_db().get(User, user_id))
 
 
-def create_user(email, password_hash, display_name=""):
+def create_user(email, password_hash, display_name="", *, review_fields=()):
     """Save one user atomically; return None if the email already exists."""
     db = get_db()
-    user = User(email=email, password_hash=password_hash, display_name=display_name)
+    user = User(email=email, password_hash=password_hash, display_name=display_name,
+                review_fields="\n".join(review_fields))
     try:
         db.add(user)
         db.flush()  # Get the new ID before committing and expiring the ORM object.
@@ -113,6 +116,21 @@ def create_user(email, password_hash, display_name=""):
     return result
 
 
+def update_review_fields(user_id, review_fields):
+    """Replace the fields this member says they can review."""
+    db = get_db()
+    user = db.get(User, user_id)
+    if user is None:
+        return False
+    user.review_fields = "\n".join(review_fields)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return True
+
+
 def resume_data(resume, has_peer_feedback=False):
     """Copy a resume without exposing account details or an ORM object."""
     if resume is None:
@@ -124,18 +142,21 @@ def resume_data(resume, has_peer_feedback=False):
         "created_at": resume.created_at,
         "target_field": resume.target_field,
         "feedback_request": resume.feedback_request,
+        "share_token": resume.share_token,
         "has_peer_feedback": has_peer_feedback,
     }
 
 
-def create_resume(user_id, content, target_field, feedback_request):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None):
     """Save one resume and roll back if any database operation fails."""
     db = get_db()
     resume = Resume(user_id=user_id, content=content, target_field=target_field,
-                    feedback_request=feedback_request)
+                    feedback_request=feedback_request, share_token=share_token)
     try:
         db.add(resume)
         db.flush()
+        # Only ever goes up, so deleting a resume never frees a post.
+        db.execute(update(User).where(User.id == user_id).values(resumes_posted=User.resumes_posted + 1))
         result = resume_data(resume)
         db.commit()
     except Exception:
@@ -162,23 +183,37 @@ def get_resume_by_id(resume_id):
     return resume_data(resume, has_peer_feedback)
 
 
-def list_resumes(user_id=None, target_field="", limit=10, offset=0, viewer_id=None):
-    """Filter, order, and limit rows in SQL; the feed hides resumes others have claimed."""
+def get_resume_by_token(share_token):
+    """Find a private resume by its share link token."""
+    row = get_db().execute(resume_query().where(Resume.share_token == share_token)).first()
+    if row is None:
+        return None
+    resume, has_peer_feedback = row
+    return resume_data(resume, has_peer_feedback)
+
+
+def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
+    """Filter, order, and limit rows in SQL; the feed hides private and claimed resumes."""
     query = resume_query()
     if user_id is not None:
         query = query.where(Resume.user_id == user_id)
-    elif viewer_id is not None:
-        claimed_by_other = select(ReviewClaim.id).where(
-            ReviewClaim.resume_id == Resume.id, ReviewClaim.status == "open",
-            ReviewClaim.reviewer_id != viewer_id,
-        ).exists()
-        query = query.where(~claimed_by_other)
+    else:
+        query = query.where(Resume.share_token.is_(None))  # private resumes stay off the feed
+        if viewer_id is not None:
+            claimed_by_other = select(ReviewClaim.id).where(
+                ReviewClaim.resume_id == Resume.id, ReviewClaim.status == "open",
+                ReviewClaim.reviewer_id != viewer_id,
+            ).exists()
+            query = query.where(~claimed_by_other)
     if target_field:
         category = normalize_field(target_field)
         if category is None:
             return []
         query = query.where(func.canonical_field(Resume.target_field) == category)
-    query = query.order_by(Resume.created_at.desc(), Resume.id.desc())
+    order = [Resume.created_at.desc(), Resume.id.desc()]
+    if preferred_fields:  # same alias-aware category as the filter, so "SWE" counts as Software engineering
+        order.insert(0, case((func.canonical_field(Resume.target_field).in_(preferred_fields), 0), else_=1))
+    query = query.order_by(*order)
     rows = get_db().execute(query.limit(limit).offset(offset)).all()
     records = []
     for resume, has_peer_feedback in rows:
@@ -195,16 +230,27 @@ def comment_data(comment):
         "content": comment.content, "created_at": comment.created_at,
         "pushes_exaggeration": comment.pushes_exaggeration,
         "applied": comment.applied,
+        "review_seconds": comment.review_seconds,
+        "line_number": comment.line_number,
+        "line_text": comment.line_text,
     }
 
 
-def create_comment(resume_id, author_id, content):
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
     """Save a comment atomically; foreign keys require an existing resume and author."""
     db = get_db()
-    comment = Comment(resume_id=resume_id, author_id=author_id, content=content)
+    comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
+                      review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
         db.add(comment)
         db.flush()
+        if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
+            db.execute(insert(ReviewCredit).values(reviewer_id=author_id, resume_id=resume_id)
+                       .on_conflict_do_nothing(index_elements=["reviewer_id", "resume_id"]))
+        if review_seconds is not None:  # same transaction, so a retry cannot post the review twice
+            db.execute(delete(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
+            ))
         # Settle the reviewer's claim with the review itself: on time only if saved by the deadline.
         db.execute(update(ReviewClaim).where(
             ReviewClaim.resume_id == resume_id, ReviewClaim.reviewer_id == author_id,
@@ -235,8 +281,11 @@ def get_comment_by_id(comment_id):
     return comment_data(get_db().get(Comment, comment_id))
 
 
-def update_resume(resume_id, content, target_field, feedback_request):
-    """Change only the editable fields, keeping ownership, creation time, and comments."""
+def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+    """Change only the editable fields, keeping ownership, creation time, and comments.
+
+    Visibility changes only when share_token is passed explicitly (... means keep it).
+    """
     db = get_db()
     try:
         resume = db.get(Resume, resume_id)
@@ -245,11 +294,35 @@ def update_resume(resume_id, content, target_field, feedback_request):
         resume.content = content
         resume.target_field = target_field
         resume.feedback_request = feedback_request
+        if share_token is not ...:
+            resume.share_token = share_token
         db.commit()
     except Exception:
         db.rollback()
         raise
     return True
+
+
+def start_review(resume_id, reviewer_id, now):
+    """Record the first time this reviewer opened the resume and return that time."""
+    db = get_db()
+    statement = insert(ReviewStart).values(
+        resume_id=resume_id, reviewer_id=reviewer_id, started_at=now
+    ).on_conflict_do_nothing(index_elements=["resume_id", "reviewer_id"])
+    try:
+        db.execute(statement)
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return get_review_start(resume_id, reviewer_id)
+
+
+def get_review_start(resume_id, reviewer_id):
+    """Return when this reviewer opened the resume, or None if they have not."""
+    return get_db().scalar(select(ReviewStart.started_at).where(
+        ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == reviewer_id
+    ))
 
 
 def delete_resume(resume_id):
@@ -259,9 +332,12 @@ def delete_resume(resume_id):
         resume = db.get(Resume, resume_id)
         if resume is None:
             return False
+        # Reviewers keep their credit, detached so a new resume reusing this id earns its own.
+        db.execute(update(ReviewCredit).where(ReviewCredit.resume_id == resume_id).values(resume_id=None))
         comment_ids = select(Comment.id).where(Comment.resume_id == resume_id)
         db.execute(delete(CommentRating).where(CommentRating.comment_id.in_(comment_ids)))
         db.execute(delete(ReviewClaim).where(ReviewClaim.resume_id == resume_id))
+        db.execute(delete(ReviewStart).where(ReviewStart.resume_id == resume_id))
         db.execute(delete(Comment).where(Comment.resume_id == resume_id))
         db.delete(resume)
         db.commit()
@@ -315,8 +391,17 @@ def delete_comment(comment_id):
         comment = db.get(Comment, comment_id)
         if comment is None:
             return False
+        resume_id, author_id = comment.resume_id, comment.author_id
         db.execute(delete(CommentRating).where(CommentRating.comment_id == comment_id))
         db.delete(comment)
+        db.flush()
+        # Withdrawing your last comment on a resume gives back its credit.
+        still_reviewed = select(Comment.id).where(
+            Comment.resume_id == resume_id, Comment.author_id == author_id
+        ).exists()
+        db.execute(delete(ReviewCredit).where(
+            ReviewCredit.reviewer_id == author_id, ReviewCredit.resume_id == resume_id, ~still_reviewed,
+        ))
         db.commit()
     except Exception:
         db.rollback()
@@ -502,6 +587,14 @@ def get_reliability(user_id):
     total = done + expired
     return {"done": done, "expired": expired, "total": total,
             "percentage": round(100 * done / total) if total else None}
+
+
+def review_balance(user_id):
+    """Count resumes this member reviewed for others (once each) and resumes they posted."""
+    db = get_db()
+    given = db.scalar(select(func.count(ReviewCredit.id)).where(ReviewCredit.reviewer_id == user_id))
+    posted = db.scalar(select(User.resumes_posted).where(User.id == user_id))
+    return {"given": given, "posted": posted}
 
 
 def is_ready():
