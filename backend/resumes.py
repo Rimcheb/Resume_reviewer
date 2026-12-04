@@ -2,6 +2,7 @@
 
 from io import BytesIO
 import re
+import secrets
 import time
 from urllib.parse import urlsplit, parse_qs
 import zipfile
@@ -13,10 +14,11 @@ from pypdf import PdfReader
 from backend import database
 from backend.auth import login_required
 from backend.comments import (COMMENT_LIMIT, DEEP_REVIEW_SECONDS, SECTION_LIMIT, SECTIONS,
-                              review_started, timer_context)
+                              line_count, resume_version, review_sections, review_started,
+                              timer_context)
 from backend.models import FIELDS
 from backend.fields import normalize_field
-from backend.permissions import require_owner
+from backend.permissions import grant_shared_view, require_owner, require_viewer
 
 bp = Blueprint("resumes", __name__)
 
@@ -104,6 +106,13 @@ def submitted_content():
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
 
 
+def chosen_share_token(current=None):
+    """Keep (or create) a share token when Private is ticked; None makes the resume public."""
+    if request.form.get("private") != "1":
+        return None
+    return current or secrets.token_urlsafe(16)
+
+
 def resumes_allowed(user_id):
     """How many more resumes this member may post: 1 free, then 1 per review given.
 
@@ -152,7 +161,8 @@ def create():
     if error is not None:
         return submission_form(content, target_field, feedback_request, error), 400
     resume = database.create_resume(
-        g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request)
+        g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request),
+        share_token=chosen_share_token(),
     )
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
@@ -164,13 +174,21 @@ def detail(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    require_viewer(resume)
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
         elapsed = int(time.time()) - review_started(resume_id)
-    return render_template("view_resume.html", resume=resume, comments=comments,
+    # Peer reviews still in template shape, for the side-by-side comparison.
+    reviews = []
+    for comment in comments:
+        parts = review_sections(comment["content"])
+        if parts is not None and comment["author_id"] != resume["user_id"]:
+            reviews.append({"comment": comment, "parts": parts})
+    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
                            comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+                           line_count=line_count(resume), version=resume_version(resume),
                            deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
 
 
@@ -192,13 +210,41 @@ def edit(resume_id):
         if error is not None:
             return submission_form(content, target_field, feedback_request, error, resume), 400
         changed = database.update_resume(resume_id, redact(content), redact(target_field.strip()),
-                                         redact(feedback_request))
+                                         redact(feedback_request),
+                                         share_token=chosen_share_token(resume["share_token"]))
         if not changed:
             abort(404)
         flash("Resume updated. Existing comments were kept.")
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
                            resume["feedback_request"], resume=resume)
+
+
+@bp.post("/resumes/<int:resume_id>/share-link")
+@login_required
+def replace_share_link(resume_id):
+    """Swap a private resume's link in one update: the old link stops working, it stays private."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_owner(resume["user_id"])
+    if resume["share_token"] is None:
+        abort(400)
+    database.update_resume(resume_id, resume["content"], resume["target_field"],
+                           resume["feedback_request"], share_token=secrets.token_urlsafe(16))
+    flash("New share link created. The old link no longer works.")
+    return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
+
+
+@bp.get("/r/<token>")
+@login_required
+def shared(token):
+    """Open a private resume from its share link and remember access in this browser."""
+    resume = database.get_resume_by_token(token) if len(token) <= 64 else None
+    if resume is None:
+        abort(404)
+    grant_shared_view(token)
+    return redirect(url_for("resumes.detail", resume_id=resume["id"]))
 
 
 @bp.post("/resumes/<int:resume_id>/delete")
@@ -230,13 +276,18 @@ def resume_list(user_id=None):
             abort(400)
     # Storage normalizes known legacy labels before filtering and pagination.
     # One extra row tells us whether a next page exists without counting all rows.
-    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
+    # Soft match: on the community feed, resumes in the member's review fields come first.
+    preferred = g.user["review_fields"] if user_id is None and not target_field else []
+    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
+                                    preferred)
     if page > 1 and not records:
         abort(404)
+    for record in records:  # the card label uses the same category as the ordering
+        record["in_your_fields"] = normalize_field(record["target_field"] or "") in preferred
     return render_template(
         "resume_list.html", resumes=records[:PAGE_SIZE], has_next=len(records) > PAGE_SIZE,
         page=page, target_field=target_field, is_mine=user_id is not None,
-        endpoint=request.endpoint, fields=FIELDS,
+        endpoint=request.endpoint, fields=FIELDS, preferred=preferred,
     )
 
 

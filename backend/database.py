@@ -19,16 +19,27 @@ def get_user_by_id(user_id):
     return current_app.extensions["storage"].get_user_by_id(user_id)
 
 
-def create_user(email, password_hash, display_name=""):
-    """Save a normalized email and password hash, or return None if duplicate."""
-    return current_app.extensions["storage"].create_user(email, password_hash, display_name)
+def create_user(email, password_hash, display_name="", *, review_fields=()):
+    """Save a normalized email, password hash, display name and review fields, or None if duplicate."""
+    return current_app.extensions["storage"].create_user(email, password_hash, display_name,
+                                                         review_fields=review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request):
+def update_review_fields(user_id, review_fields):
+    """Replace the fields this member can review (values already checked against FIELDS)."""
+    return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
+
+
+def create_resume(user_id, content, target_field, feedback_request, share_token=None):
     """Save validated submission fields and return a plain resume record."""
     return current_app.extensions["storage"].create_resume(
-        user_id, content, target_field, feedback_request
+        user_id, content, target_field, feedback_request, share_token
     )
+
+
+def get_resume_by_token(share_token):
+    """Return the private resume with this share token, or None."""
+    return current_app.extensions["storage"].get_resume_by_token(share_token)
 
 
 def get_resume_by_id(resume_id):
@@ -36,15 +47,17 @@ def get_resume_by_id(resume_id):
     return current_app.extensions["storage"].get_resume_by_id(resume_id)
 
 
-def list_resumes(user_id=None, target_field="", limit=10, offset=0):
-    """Return newest first; match literal field substrings after Python lower()."""
-    return current_app.extensions["storage"].list_resumes(user_id, target_field, limit, offset)
+def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
+    """Return newest first, preferred fields first; match field substrings after lower()."""
+    return current_app.extensions["storage"].list_resumes(
+        user_id, target_field, limit, offset, preferred_fields
+    )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None):
-    """Save validated comment text and return a plain comment record."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
+    """Save validated comment text, with review time and the resume line it is about."""
     return current_app.extensions["storage"].create_comment(
-        resume_id, author_id, content, review_seconds
+        resume_id, author_id, content, review_seconds, line_number, line_text
     )
 
 
@@ -58,9 +71,14 @@ def get_comment_by_id(comment_id):
     return current_app.extensions["storage"].get_comment_by_id(comment_id)
 
 
-def update_resume(resume_id, content, target_field, feedback_request):
-    """Update validated fields after an ownership check; return False if missing."""
-    return current_app.extensions["storage"].update_resume(resume_id, content, target_field, feedback_request)
+def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+    """Update validated fields after an ownership check.
+
+    share_token is left as it is unless given: a token makes the resume private, None public.
+    """
+    return current_app.extensions["storage"].update_resume(
+        resume_id, content, target_field, feedback_request, share_token
+    )
 
 
 def start_review(resume_id, reviewer_id, now):
