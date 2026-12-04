@@ -1,8 +1,10 @@
 """Handle account input, password hashing, and authentication routes."""
 
+import unicodedata
+
 from email_validator import EmailNotValidError, validate_email
 from functools import wraps
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -22,6 +24,7 @@ def normalize_email(value):
 def register():
     """Create an account after validating the email and password."""
     email = ""
+    display_name = ""
     error = None
     status = 200
     if request.method == "POST":
@@ -32,12 +35,16 @@ def register():
         except EmailNotValidError:
             error = "Enter a valid email address."
 
-        if not 8 <= len(password) <= 128 or not password.strip():
+        if error is None and (not 8 <= len(password) <= 128 or not password.strip()):
             error = "Use a password with 8 to 128 characters."
+
+        display_name = request.form.get("display_name", "").strip()
+        if error is None and not valid_display_name(display_name):
+            error = "Use a display name with 1 to 80 characters, without @ or control characters."
 
         if error is None:
             password_hash = generate_password_hash(password)
-            user = database.create_user(email, password_hash)
+            user = database.create_user(email, password_hash, display_name)
             if user is None:
                 error = "That email is already registered."
                 status = 409
@@ -46,7 +53,7 @@ def register():
                 return redirect(url_for("auth.login"), code=303)
         if status == 200:
             status = 400
-    return render_template("register.html", email=email, error=error), status
+    return render_template("register.html", email=email, display_name=display_name, error=error), status
 
 
 @bp.before_app_request
@@ -67,24 +74,29 @@ def login_required(view):
     @wraps(view)
     def protected_view(*args, **kwargs):
         if g.user is None:
-            return redirect(url_for("auth.login", next=request.path))
+            return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
         return view(*args, **kwargs)
     return protected_view
 
 
 def safe_next(value):
     """Accept only a local absolute path for the post-login redirect."""
+    decoded = value
+    for _ in range(3):
+        decoded = unquote(decoded)
+    if decoded.startswith("//") or "\\" in decoded or any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+        return url_for("resumes.feed")
     if not value.startswith("/") or value.startswith("//") or "\\" in value:
-        return url_for("auth.account")
+        return url_for("resumes.feed")
     for character in value:
         if ord(character) < 32 or ord(character) == 127:
-            return url_for("auth.account")
+            return url_for("resumes.feed")
     try:
         parts = urlsplit(value)
     except ValueError:
-        return url_for("auth.account")
+        return url_for("resumes.feed")
     if parts.scheme or parts.netloc:
-        return url_for("auth.account")
+        return url_for("resumes.feed")
     return value
 
 
@@ -123,10 +135,24 @@ def logout():
     return redirect(url_for("auth.login"), code=303)
 
 
-@bp.get("/account")
+def valid_display_name(value):
+    """Accept a bounded public name without email addresses or control characters."""
+    return 1 <= len(value) <= 80 and "@" not in value and all(
+        not unicodedata.category(c).startswith("C") for c in value
+    )
+
+
+@bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
     """Show the current user's account without exposing password data."""
+    if request.method == "POST":
+        display_name = request.form.get("display_name", "").strip()
+        if not valid_display_name(display_name):
+            return render_template("account.html", error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
+        database.update_display_name(g.user["id"], display_name)
+        flash("Display name updated.")
+        return redirect(url_for("auth.account"), code=303)
     return render_template("account.html")
 
 
@@ -135,4 +161,4 @@ def index():
     """Send users to the appropriate starting page."""
     if g.user is None:
         return redirect(url_for("auth.login"))
-    return redirect(url_for("auth.account"))
+    return redirect(url_for("resumes.feed"))

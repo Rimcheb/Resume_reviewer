@@ -8,6 +8,9 @@ from backend.permissions import require_owner
 
 bp = Blueprint("ratings", __name__)
 
+# Survey: a score from one or two ratings felt unfair, so wait for a few.
+MIN_REVIEWS = 3
+
 
 def ratable_comment(comment_id):
     """Only a resume owner may rate a comment written by someone else."""
@@ -37,6 +40,35 @@ def save(comment_id):
                             _anchor=f"comment-{comment_id}"), code=303)
 
 
+@bp.post("/comments/<int:comment_id>/applied")
+@login_required
+def applied(comment_id):
+    """Let the resume owner mark advice they used, which the reviewer then sees."""
+    comment = ratable_comment(comment_id)
+    value = request.form.get("applied")
+    if value not in ("0", "1"):
+        return render_template("error.html", message="Choose applied or not applied."), 400
+    database.mark_applied(comment_id, int(value))
+    flash("Marked as applied." if value == "1" else "Applied mark removed.")
+    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"],
+                            _anchor=f"comment-{comment_id}"), code=303)
+
+
+@bp.post("/comments/<int:comment_id>/specificity")
+@login_required
+def specificity(comment_id):
+    """Record whether rated feedback was specific or vague (survey: 71% value specific feedback)."""
+    comment = ratable_comment(comment_id)
+    specific = request.form.get("specific")
+    if specific not in ("0", "1"):
+        return render_template("error.html", message="Choose specific or vague."), 400
+    if not database.save_specificity(comment_id, g.user["id"], int(specific)):
+        return render_template("error.html", message="Rate whether it was helpful first."), 400
+    flash("Feedback rating saved.")
+    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"],
+                            _anchor=f"comment-{comment_id}"), code=303)
+
+
 @bp.post("/comments/<int:comment_id>/rating/delete")
 @login_required
 def delete(comment_id):
@@ -48,13 +80,28 @@ def delete(comment_id):
                             _anchor=f"comment-{comment_id}"), code=303)
 
 
+@bp.post("/comments/<int:comment_id>/exaggeration")
+@login_required
+def exaggeration(comment_id):
+    """Let the resume owner flag advice that pushes them to exaggerate, or clear the flag."""
+    comment = ratable_comment(comment_id)
+    flagged = request.form.get("flagged")
+    if flagged not in ("0", "1"):
+        return render_template("error.html", message="Choose to flag or clear the flag."), 400
+    database.flag_exaggeration(comment_id, int(flagged))
+    flash("Flag saved." if flagged == "1" else "Flag removed.")
+    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"],
+                            _anchor=f"comment-{comment_id}"), code=303)
+
+
 @bp.get("/reviewers/<int:user_id>")
 @login_required
 def reviewer(user_id):
     """Show only the member ID and derived helpfulness, never their email or hash."""
-    if database.get_user_by_id(user_id) is None:
+    reviewer_user = database.get_user_by_id(user_id)
+    if reviewer_user is None:
         abort(404)
     database.expire_claims()
-    return render_template("reviewer.html", user_id=user_id,
-                           reputation=database.get_reputation(user_id),
+    return render_template("reviewer.html", user_id=user_id, display_name=reviewer_user["display_name"],
+                           min_reviews=MIN_REVIEWS, reputation=database.get_reputation(user_id),
                            reliability=database.get_reliability(user_id))

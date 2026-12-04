@@ -3,16 +3,15 @@ from pathlib import Path
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
-from sqlalchemy import create_engine, event, inspect, select, func, delete, update
+from sqlalchemy import case, create_engine, event, inspect, select, func, delete, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import URL
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
-from backend.models import Base, Comment, Resume, User
-from sqlalchemy.dialects.sqlite import insert
-from backend.models import CommentRating, ReviewClaim
-from backend.sqlite_upgrade import SCHEMA_VERSION, upgrade_db_command
-from backend.sqlite_upgrade import backup_db_command
+from backend.fields import normalize_field
+from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, User
+from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command
 
 
 def configure_connection(connection, connection_record):
@@ -21,6 +20,7 @@ def configure_connection(connection, connection_record):
     connection.execute("PRAGMA foreign_keys = ON")
     # Use the same lowercase rules as other storage implementations.
     connection.create_function("lowercase", 1, str.lower)
+    connection.create_function("canonical_field", 1, normalize_field, deterministic=True)
 
 
 def begin_transaction(connection):
@@ -78,7 +78,8 @@ def user_data(user):
     """Copy a database object into a plain record that works outside a session."""
     if user is None:
         return None
-    return {"id": user.id, "email": user.email, "password_hash": user.password_hash}
+    return {"id": user.id, "email": user.email, "password_hash": user.password_hash,
+            "display_name": user.display_name or "Reviewer"}
 
 
 def get_user_by_email(email):
@@ -92,12 +93,12 @@ def get_user_by_id(user_id):
     return user_data(get_db().get(User, user_id))
 
 
-def create_user(email, password_hash):
+def create_user(email, password_hash, display_name=""):
     """Save one user atomically; return None if the email already exists."""
     db = get_db()
-    user = User(email=email, password_hash=password_hash)
-    db.add(user)
+    user = User(email=email, password_hash=password_hash, display_name=display_name)
     try:
+        db.add(user)
         db.flush()  # Get the new ID before committing and expiring the ORM object.
         result = user_data(user)
         db.commit()
@@ -106,7 +107,7 @@ def create_user(email, password_hash):
         if get_user_by_email(email) is not None:
             return None
         raise
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return result
@@ -132,12 +133,12 @@ def create_resume(user_id, content, target_field, feedback_request):
     db = get_db()
     resume = Resume(user_id=user_id, content=content, target_field=target_field,
                     feedback_request=feedback_request)
-    db.add(resume)
     try:
+        db.add(resume)
         db.flush()
         result = resume_data(resume)
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return result
@@ -173,9 +174,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, viewer_id=No
         ).exists()
         query = query.where(~claimed_by_other)
     if target_field:
-        field = func.lowercase(Resume.target_field)
-        # instr finds literal text, including % and _, and returns 0 if absent.
-        query = query.where(func.instr(field, target_field.lower()) > 0)
+        category = normalize_field(target_field)
+        if category is None:
+            return []
+        query = query.where(func.canonical_field(Resume.target_field) == category)
     query = query.order_by(Resume.created_at.desc(), Resume.id.desc())
     rows = get_db().execute(query.limit(limit).offset(offset)).all()
     records = []
@@ -191,6 +193,8 @@ def comment_data(comment):
     return {
         "id": comment.id, "resume_id": comment.resume_id, "author_id": comment.author_id,
         "content": comment.content, "created_at": comment.created_at,
+        "pushes_exaggeration": comment.pushes_exaggeration,
+        "applied": comment.applied,
     }
 
 
@@ -198,12 +202,17 @@ def create_comment(resume_id, author_id, content):
     """Save a comment atomically; foreign keys require an existing resume and author."""
     db = get_db()
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content)
-    db.add(comment)
     try:
+        db.add(comment)
         db.flush()
+        # Settle the reviewer's claim with the review itself: on time only if saved by the deadline.
+        db.execute(update(ReviewClaim).where(
+            ReviewClaim.resume_id == resume_id, ReviewClaim.reviewer_id == author_id,
+            ReviewClaim.status == "open",
+        ).values(status=case((ReviewClaim.due_at >= func.datetime("now"), "done"), else_="expired")))
         result = comment_data(comment)
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return result
@@ -211,11 +220,13 @@ def create_comment(resume_id, author_id, content):
 
 def list_comments(resume_id):
     """Read only this resume's comments in a stable discussion order."""
-    query = select(Comment).where(Comment.resume_id == resume_id)
+    query = select(Comment, User.display_name).join(User, User.id == Comment.author_id).where(Comment.resume_id == resume_id)
     query = query.order_by(Comment.created_at, Comment.id)
     records = []
-    for comment in get_db().scalars(query):
-        records.append(comment_data(comment))
+    for comment, display_name in get_db().execute(query):
+        record = comment_data(comment)
+        record["author_display_name"] = display_name or "Reviewer"
+        records.append(record)
     return records
 
 
@@ -227,15 +238,15 @@ def get_comment_by_id(comment_id):
 def update_resume(resume_id, content, target_field, feedback_request):
     """Change only the editable fields, keeping ownership, creation time, and comments."""
     db = get_db()
-    resume = db.get(Resume, resume_id)
-    if resume is None:
-        return False
-    resume.content = content
-    resume.target_field = target_field
-    resume.feedback_request = feedback_request
     try:
+        resume = db.get(Resume, resume_id)
+        if resume is None:
+            return False
+        resume.content = content
+        resume.target_field = target_field
+        resume.feedback_request = feedback_request
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return True
@@ -244,32 +255,54 @@ def update_resume(resume_id, content, target_field, feedback_request):
 def delete_resume(resume_id):
     """Delete children before their parent in one transaction, preserving foreign keys."""
     db = get_db()
-    resume = db.get(Resume, resume_id)
-    if resume is None:
-        return False
     try:
+        resume = db.get(Resume, resume_id)
+        if resume is None:
+            return False
         comment_ids = select(Comment.id).where(Comment.resume_id == resume_id)
         db.execute(delete(CommentRating).where(CommentRating.comment_id.in_(comment_ids)))
         db.execute(delete(ReviewClaim).where(ReviewClaim.resume_id == resume_id))
         db.execute(delete(Comment).where(Comment.resume_id == resume_id))
         db.delete(resume)
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return True
 
 
 def update_comment(comment_id, content):
-    """Change only comment text, retaining its author, resume, and creation time."""
+    """Change comment text, keeping author, resume and creation time.
+
+    The owner's rating and "I used this" mark were for the old text, so changed text
+    clears them; otherwise a reviewer could edit endorsed advice into something else.
+    """
     db = get_db()
-    comment = db.get(Comment, comment_id)
-    if comment is None:
-        return False
-    comment.content = content
     try:
+        comment = db.get(Comment, comment_id)
+        if comment is None:
+            return False
+        if comment.content != content:
+            comment.applied = 0
+            db.execute(delete(CommentRating).where(CommentRating.comment_id == comment_id))
+        comment.content = content
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
+        db.rollback()
+        raise
+    return True
+
+
+def flag_exaggeration(comment_id, flagged):
+    """Set or clear the owner's 'pushes me to exaggerate' flag on one comment."""
+    db = get_db()
+    try:
+        comment = db.get(Comment, comment_id)
+        if comment is None:
+            return False
+        comment.pushes_exaggeration = flagged
+        db.commit()
+    except Exception:
         db.rollback()
         raise
     return True
@@ -278,14 +311,14 @@ def update_comment(comment_id, content):
 def delete_comment(comment_id):
     """Delete a single comment and roll back a failed write."""
     db = get_db()
-    comment = db.get(Comment, comment_id)
-    if comment is None:
-        return False
     try:
+        comment = db.get(Comment, comment_id)
+        if comment is None:
+            return False
         db.execute(delete(CommentRating).where(CommentRating.comment_id == comment_id))
         db.delete(comment)
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return True
@@ -303,9 +336,26 @@ def save_rating(comment_id, rater_id, helpful):
     try:
         db.execute(statement)
         db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+def save_specificity(comment_id, rater_id, specific):
+    """Add a specific/vague decision to an existing rating; False if there is none yet."""
+    db = get_db()
+    rating = db.scalar(select(CommentRating).where(
+        CommentRating.comment_id == comment_id, CommentRating.rater_id == rater_id
+    ))
+    if rating is None:
+        return False
+    rating.specific = specific
+    try:
+        db.commit()
     except SQLAlchemyError:
         db.rollback()
         raise
+    return True
 
 
 def delete_rating(comment_id, rater_id):
@@ -316,9 +366,24 @@ def delete_rating(comment_id, rater_id):
             CommentRating.comment_id == comment_id, CommentRating.rater_id == rater_id
         ))
         db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+def mark_applied(comment_id, applied):
+    """Record whether the resume owner applied this comment's advice."""
+    db = get_db()
+    comment = db.get(Comment, comment_id)
+    if comment is None:
+        return False
+    comment.applied = applied
+    try:
+        db.commit()
     except SQLAlchemyError:
         db.rollback()
         raise
+    return True
 
 
 def eligible_ratings():
@@ -334,20 +399,33 @@ def list_ratings(resume_id):
     query = eligible_ratings().where(Resume.id == resume_id)
     ratings = {}
     for rating in get_db().scalars(query):
-        ratings[rating.comment_id] = rating.helpful
+        ratings[rating.comment_id] = {"helpful": rating.helpful, "specific": rating.specific}
     return ratings
 
 
 def get_reputation(user_id):
     """Derive counts in SQL so changes and deletions cannot leave stale totals."""
     query = eligible_ratings().where(Comment.author_id == user_id)
-    query = query.with_only_columns(func.sum(CommentRating.helpful), func.count(CommentRating.id))
-    helpful, total = get_db().execute(query).one()
-    helpful = helpful or 0
-    percentage = None
-    if total:
-        percentage = round(100 * helpful / total)
-    return {"helpful": helpful, "total": total, "percentage": percentage}
+    query = query.with_only_columns(
+        func.sum(CommentRating.helpful), func.count(CommentRating.id),
+        func.sum(CommentRating.specific), func.count(CommentRating.specific),
+    )
+    helpful, total, specific, specific_total = get_db().execute(query).one()
+    applied = get_db().scalar(
+        select(func.count(Comment.id)).join(Resume).where(
+            Comment.author_id == user_id, Comment.applied == 1, Resume.user_id != user_id,
+        )
+    )
+    return {
+        "helpful": helpful or 0, "total": total, "percentage": percent(helpful, total),
+        "specific": specific or 0, "specific_total": specific_total,
+        "specific_percentage": percent(specific, specific_total), "applied": applied,
+    }
+
+
+def percent(part, whole):
+    """Whole-number percentage, or None when nothing was rated."""
+    return round(100 * (part or 0) / whole) if whole else None
 
 
 def claim_data(claim):
@@ -358,17 +436,23 @@ def claim_data(claim):
             "claimed_at": claim.claimed_at, "due_at": claim.due_at, "status": claim.status}
 
 
+EXPIRE_OVERDUE = update(ReviewClaim).where(
+    ReviewClaim.status == "open", ReviewClaim.due_at < func.datetime("now")
+).values(status="expired")
+
+
 def expire_claims():
     """Mark open claims past their deadline as expired, which puts the resume back in the feed.
 
     Run on page loads instead of a scheduled job, so the host needs no background worker.
+    If another request holds the write lock, skip: the next page load expires them.
     """
     db = get_db()
     try:
-        db.execute(update(ReviewClaim).where(
-            ReviewClaim.status == "open", ReviewClaim.due_at < func.datetime("now")
-        ).values(status="expired"))
+        db.execute(EXPIRE_OVERDUE)
         db.commit()
+    except OperationalError:
+        db.rollback()
     except SQLAlchemyError:
         db.rollback()
         raise
@@ -382,37 +466,29 @@ def get_open_claim(resume_id):
 
 
 def claim_review(resume_id, reviewer_id, hours):
-    """Open a claim due in `hours`; return None if the resume already has an open claim."""
+    """Expire overdue claims, then open one due in `hours`, in one transaction.
+
+    Returns None if another member holds the open claim, including when their claim
+    holds the SQLite write lock at the same moment.
+    """
     db = get_db()
-    claim = ReviewClaim(resume_id=resume_id, reviewer_id=reviewer_id,
-                        due_at=func.datetime("now", f"+{int(hours)} hours"))
-    db.add(claim)
+    db.commit()  # end this request's read transaction, so the write below queues for the lock
     try:
+        db.execute(EXPIRE_OVERDUE)
+        claim = ReviewClaim(resume_id=resume_id, reviewer_id=reviewer_id,
+                            due_at=func.datetime("now", f"+{int(hours)} hours"))
+        db.add(claim)
         db.flush()
         db.refresh(claim)
         result = claim_data(claim)
         db.commit()
-    except IntegrityError:  # the one-open-claim index: someone else claimed it first
+    except (IntegrityError, OperationalError):  # one-open-claim index, or a concurrent claim's lock
         db.rollback()
         return None
     except SQLAlchemyError:
         db.rollback()
         raise
     return result
-
-
-def complete_claim(resume_id, reviewer_id):
-    """Mark this reviewer's open claim on the resume as done, if they have one."""
-    db = get_db()
-    try:
-        db.execute(update(ReviewClaim).where(
-            ReviewClaim.resume_id == resume_id, ReviewClaim.reviewer_id == reviewer_id,
-            ReviewClaim.status == "open",
-        ).values(status="done"))
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        raise
 
 
 def get_reliability(user_id):
@@ -440,4 +516,19 @@ def is_ready():
                 connection.execute(select(table).limit(0))
     except SQLAlchemyError:
         return False
+    return True
+
+
+def update_display_name(user_id, display_name):
+    """Save an account name atomically."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.display_name = display_name
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return True
