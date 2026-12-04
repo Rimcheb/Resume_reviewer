@@ -42,7 +42,7 @@ class ReviewTimerTests(unittest.TestCase):
 
     def test_early_post_keeps_draft_and_a_locked_countdown(self):
         self.open_minutes_ago(4)
-        response = self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS)
+        response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         page = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 400)
         self.assertIn('My draft', page)
@@ -59,9 +59,9 @@ class ReviewTimerTests(unittest.TestCase):
             return real_delete(table)
         with mock.patch.object(sqlite_storage, 'delete', side_effect=failing_delete):
             with self.assertRaises(OperationalError):
-                self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS)
+                self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         self.assertEqual(self.comments(), [])              # rolled back together
-        self.assertEqual(self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS).status_code, 303)
+        self.assertEqual(self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'}).status_code, 303)
         self.assertEqual(len(self.comments()), 1)
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(self.resume, self.peer))

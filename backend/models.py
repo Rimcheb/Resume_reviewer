@@ -1,6 +1,6 @@
 """Define the tables and constraints used for new databases and ORM queries."""
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
@@ -20,6 +20,8 @@ class User(Base):
     email = Column(Text, nullable=False, unique=True)
     display_name = Column(Text, nullable=False, server_default="")
     password_hash = Column(Text, nullable=False)
+    # Fields from FIELDS this member can review, one per line (a short, fixed list).
+    review_fields = Column(Text, nullable=False, server_default="")
     # Only ever goes up, so deleting a resume does not free a post for reuse.
     resumes_posted = Column(Integer, nullable=False, server_default="0")
     __table_args__ = (CheckConstraint(func.length(func.trim(email)) > 0),)
@@ -35,6 +37,7 @@ class Resume(Base):
     created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
     target_field = Column(Text, nullable=False, server_default="")
     feedback_request = Column(Text, nullable=False, server_default="")
+    share_token = Column(Text)  # set = private: hidden from the feed, readable via its share link
     __table_args__ = (
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_resumes_created_at_id", "created_at", "id"),
@@ -55,11 +58,34 @@ class Comment(Base):
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")
     created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
     review_seconds = Column(Integer)  # time from opening the resume to posting; None for follow-ups
+    line_number = Column(Integer)  # resume line the comment is about; None for follow-ups
+    line_text = Column(Text)  # that line's text when reviewed, to notice later edits
     __table_args__ = (
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_comments_resume_author", "resume_id", "author_id"),
         Index("ix_comments_resume_created_id", "resume_id", "created_at", "id"),
         Index("ix_comments_author_id", "author_id", "id"),
+    )
+
+
+class ReviewClaim(Base):
+    """A reviewer's promise to review a resume within 48 hours.
+
+    status is open, done (reviewed in time) or expired (missed the deadline). The partial
+    unique index lets each resume have only one open claim at a time.
+    """
+
+    __tablename__ = "review_claims"
+    id = Column(Integer, primary_key=True)
+    resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
+    reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    claimed_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    due_at = Column(Text, nullable=False)  # UTC 'YYYY-MM-DD HH:MM:SS', like CURRENT_TIMESTAMP
+    status = Column(Text, nullable=False, server_default="open")
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'done', 'expired')"),
+        Index("ix_review_claims_one_open", "resume_id", unique=True, sqlite_where=text("status = 'open'")),
+        Index("ix_review_claims_reviewer", "reviewer_id", "status"),
     )
 
 

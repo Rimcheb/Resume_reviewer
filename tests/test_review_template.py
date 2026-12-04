@@ -36,7 +36,7 @@ class ReviewTemplateTests(unittest.TestCase):
             return database.get_comment_by_id(comment_id)['content']
 
     def post_review(self, answers):
-        return self.client.post(f'/resumes/{self.resume}/comments', data=answers)
+        return self.client.post(f'/resumes/{self.resume}/comments', data={**answers, 'line': '1'})  # reviews name a line (#101)
 
     def test_edit_keeps_the_four_sections(self):
         self.login(self.peer)
