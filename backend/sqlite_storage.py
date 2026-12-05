@@ -1,6 +1,6 @@
 """Implement storage operations using SQLite or Postgres with SQLAlchemy."""
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
@@ -8,11 +8,12 @@ from sqlalchemy import case, create_engine, event, inspect, select, func, delete
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
+from backend.database import ClaimUnavailable
 from backend.fields import normalize_field, postgres_field
-from backend.models import Base, Comment, CommentRating, Resume, ReviewCredit, ReviewStart, User
+from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, ReviewCredit, ReviewStart, User
 from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command, upgrade_postgres_command
 
 
@@ -219,8 +220,8 @@ def get_resume_by_token(share_token):
     return resume_data(resume, has_peer_feedback)
 
 
-def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
-    """Filter, order, and limit rows in SQL; resumes in preferred_fields come first."""
+def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
+    """Filter, order, and limit rows in SQL; the feed hides private and claimed resumes."""
     query = resume_query()
     field = (postgres_field(Resume.target_field) if get_db().get_bind().dialect.name == "postgresql"
              else func.canonical_field(Resume.target_field))
@@ -228,6 +229,12 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
         query = query.where(Resume.user_id == user_id)
     else:
         query = query.where(Resume.share_token.is_(None))  # private resumes stay off the feed
+        if viewer_id is not None:
+            claimed_by_other = select(ReviewClaim.id).where(
+                ReviewClaim.resume_id == Resume.id, ReviewClaim.status == "open",
+                ReviewClaim.reviewer_id != viewer_id,
+            ).exists()
+            query = query.where(~claimed_by_other)
     if target_field:
         category = normalize_field(target_field)
         if category is None:
@@ -265,15 +272,24 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
                       review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
+        if review_seconds is not None:
+            # A single form timer can pay for only one review, even on overlapping submissions.
+            used = db.execute(delete(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
+            ))
+            if used.rowcount == 0:
+                db.rollback()
+                return None
         db.add(comment)
         db.flush()
         if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
             db.execute(insert(ReviewCredit).values(reviewer_id=author_id, resume_id=resume_id)
                        .on_conflict_do_nothing(index_elements=["reviewer_id", "resume_id"]))
-        if review_seconds is not None:  # same transaction, so a retry cannot post the review twice
-            db.execute(delete(ReviewStart).where(
-                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
-            ))
+        # Settle the reviewer's claim with the review itself: on time only if saved by the deadline.
+        db.execute(update(ReviewClaim).where(
+            ReviewClaim.resume_id == resume_id, ReviewClaim.reviewer_id == author_id,
+            ReviewClaim.status == "open",
+        ).values(status=case((ReviewClaim.due_at >= claim_time(), "done"), else_="expired")))
         result = comment_data(comment)
         db.commit()
     except Exception:
@@ -354,6 +370,7 @@ def delete_resume(resume_id):
         db.execute(update(ReviewCredit).where(ReviewCredit.resume_id == resume_id).values(resume_id=None))
         comment_ids = select(Comment.id).where(Comment.resume_id == resume_id)
         db.execute(delete(CommentRating).where(CommentRating.comment_id.in_(comment_ids)))
+        db.execute(delete(ReviewClaim).where(ReviewClaim.resume_id == resume_id))
         db.execute(delete(ReviewStart).where(ReviewStart.resume_id == resume_id))
         db.execute(delete(Comment).where(Comment.resume_id == resume_id))
         db.delete(resume)
@@ -528,6 +545,92 @@ def get_reputation(user_id):
 def percent(part, whole):
     """Whole-number percentage, or None when nothing was rated."""
     return round(100 * (part or 0) / whole) if whole else None
+
+
+def claim_data(claim):
+    """Copy a claim into a plain record."""
+    if claim is None:
+        return None
+    return {"id": claim.id, "resume_id": claim.resume_id, "reviewer_id": claim.reviewer_id,
+            "claimed_at": claim.claimed_at, "due_at": claim.due_at, "status": claim.status}
+
+
+def claim_time(hours=0):
+    """Use the same sortable UTC deadline format on SQLite and PostgreSQL."""
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def expire_overdue(db):
+    db.execute(update(ReviewClaim).where(
+        ReviewClaim.status == "open", ReviewClaim.due_at < claim_time()
+    ).values(status="expired"))
+
+
+def expire_claims():
+    """Mark open claims past their deadline as expired, which puts the resume back in the feed.
+
+    Run on page loads instead of a scheduled job, so the host needs no background worker.
+    If another request holds the write lock, skip: the next page load expires them.
+    """
+    db = get_db()
+    try:
+        expire_overdue(db)
+        db.commit()
+    except OperationalError:
+        db.rollback()
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+
+
+def get_open_claim(resume_id):
+    """Return the resume's open claim, or None."""
+    return claim_data(get_db().scalar(select(ReviewClaim).where(
+        ReviewClaim.resume_id == resume_id, ReviewClaim.status == "open"
+    )))
+
+
+def claim_review(resume_id, reviewer_id, hours):
+    """Expire overdue claims, then open one due in `hours`, in one transaction.
+
+    Returns None for a confirmed open claim. A busy or unavailable database can be retried.
+    """
+    db = get_db()
+    db.commit()  # end this request's read transaction, so the write below queues for the lock
+    try:
+        expire_overdue(db)
+        claim = ReviewClaim(resume_id=resume_id, reviewer_id=reviewer_id,
+                            due_at=claim_time(hours))
+        db.add(claim)
+        db.flush()
+        db.refresh(claim)
+        result = claim_data(claim)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if get_open_claim(resume_id) is not None:
+            return None
+        raise
+    except OperationalError as error:
+        db.rollback()
+        raise ClaimUnavailable() from error
+    except SQLAlchemyError:
+        db.rollback()
+        raise
+    return result
+
+
+def get_reliability(user_id):
+    """Count claimed reviews finished on time versus missed, and the on-time percentage."""
+    rows = dict(get_db().execute(
+        select(ReviewClaim.status, func.count(ReviewClaim.id))
+        .where(ReviewClaim.reviewer_id == user_id, ReviewClaim.status != "open")
+        .group_by(ReviewClaim.status)
+    ).all())
+    done, expired = rows.get("done", 0), rows.get("expired", 0)
+    total = done + expired
+    return {"done": done, "expired": expired, "total": total,
+            "percentage": round(100 * done / total) if total else None}
 
 
 def review_balance(user_id):

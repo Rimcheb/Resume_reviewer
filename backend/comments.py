@@ -154,6 +154,8 @@ def create(resume_id):
     line_text = resume_lines(resume)[line_number - 1] if line_number else None
     comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
                                       line_number=line_number, line_text=line_text)
+    if comment is None:
+        abort(400, "This review was already submitted. Reopen the résumé to start another review.")
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 

@@ -1,8 +1,8 @@
+import time
 import re
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from backend.app import create_app
 from backend import database, sqlite_storage
@@ -25,9 +25,9 @@ class CompareReviewsTests(unittest.TestCase):
             self.b = database.create_user('b@example.com', 'x', 'Ben')['id']
             self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
         self.client = self.app.test_client()
-        timed = mock.patch('backend.comments.review_seconds', return_value=600)  # past the 5-minute minimum (#97)
-        timed.start()
-        self.addCleanup(timed.stop)
+        with self.app.app_context():
+            database.start_review(self.resume, self.a, int(time.time()) - 600)
+            database.start_review(self.resume, self.b, int(time.time()) - 600)
 
     def post_as(self, user_id, answers):
         with self.client.session_transaction() as session:

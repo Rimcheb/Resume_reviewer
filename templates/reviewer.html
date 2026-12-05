@@ -12,12 +12,16 @@
     <tr><th scope="row">Specific</th>
         <td>{% if reputation.specific_total >= min_reviews %}{{ reputation.specific }} of {{ reputation.specific_total }}
             rated reviews ({{ reputation.specific_percentage }}%){% else %}Appears after {{ min_reviews }} rated reviews ({{ reputation.specific_total }} so far){% endif %}</td></tr>
+    <tr><th scope="row">On time</th>
+        <td>{% if reliability.total >= min_reviews %}{{ reliability.done }} of {{ reliability.total }}
+            claimed reviews posted within 48 hours ({{ reliability.percentage }}%){% else %}Appears after {{ min_reviews }} finished or missed claims ({{ reliability.total }} so far){% endif %}</td></tr>
 </table>
 <p>{{ reputation.applied }} suggestion{{ "" if reputation.applied == 1 else "s" }} applied by resume owners.</p>
 <p>Only the resume owner can rate another member's feedback, first as helpful or not, then as
     specific or vague. Each percentage is the "yes" ratings divided by all ratings of that kind,
     rounded to a whole number, and appears once that kind has {{ min_reviews }} ratings.
     Unrated comments and self-comments do not count.</p>
+<p>On time is claimed reviews posted by their 48-hour deadline, out of all claims that were finished or missed.</p>
 <p><a href="{{ url_for('resumes.feed') }}">Browse resumes</a></p>
 </section>
 {% endblock %}
