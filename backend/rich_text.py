@@ -31,6 +31,13 @@ def sanitize_html(value):
                      link_rel=None)
 
 
+def formatted_lines(value):
+    """Number visible paragraphs and line breaks without counting HTML tags."""
+    cleaned = sanitize_html(value)
+    separated = re.sub(r"<br\s*/?>|</(?:p|h[1-3]|li)>", "\n", cleaned)
+    return html.unescape(re.sub(r"<[^>]+>", "", separated)).splitlines() or [""]
+
+
 def prepare_content(value, content_format):
     """Validate format/size and return a safe storage representation."""
     if content_format not in ('plain', 'html'):

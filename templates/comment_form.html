@@ -11,6 +11,7 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form class="card editor after-card" method="post" action="{{ url_for('comments.edit', comment_id=comment.id) if comment else url_for('comments.create', resume_id=resume.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if not comment %}{% include "line_field.html" %}{% endif %}
     {% if sections %}
     {% include "review_sections.html" %}
     {% else %}
