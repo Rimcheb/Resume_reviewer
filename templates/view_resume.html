@@ -52,11 +52,18 @@
                     <p class="flag">⚠ The owner says this advice pushes them to exaggerate.</p>
                     {% endif %}
                     {% if g.user.id == resume.user_id and comment.author_id != resume.user_id %}
+                    {# The chosen option is filled, marked with a check and announced with aria-pressed;
+                       options that are not chosen use the outlined secondary style. #}
+                    {% set current = ratings[comment.id] if comment.id in ratings else none %}
+                    {% set is_helpful = current is not none and current.helpful %}
+                    {% set is_not_helpful = current is not none and not current.helpful %}
                     <form method="post" action="{{ url_for('ratings.save', comment_id=comment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <p class="note">Was this feedback useful to you?</p>
-                        <button type="submit" name="helpful" value="1">Helpful</button>
-                        <button type="submit" name="helpful" value="0">Not helpful</button>
+                        <button type="submit" name="helpful" value="1"{% if not is_helpful %} class="secondary-action"{% endif %}
+                                aria-pressed="{{ 'true' if is_helpful else 'false' }}">{% if is_helpful %}✓ {% endif %}Helpful</button>
+                        <button type="submit" name="helpful" value="0"{% if not is_not_helpful %} class="secondary-action"{% endif %}
+                                aria-pressed="{{ 'true' if is_not_helpful else 'false' }}">{% if is_not_helpful %}✓ {% endif %}Not helpful</button>
                     </form>
                     <form method="post" action="{{ url_for('ratings.exaggeration', comment_id=comment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -78,8 +85,12 @@
                     <form method="post" action="{{ url_for('ratings.specificity', comment_id=comment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <p class="note">Did it point to specific lines and changes?</p>
-                        <button type="submit" name="specific" value="1">Specific</button>
-                        <button type="submit" name="specific" value="0">Vague</button>
+                        {% set is_specific = current.specific is not none and current.specific %}
+                        {% set is_vague = current.specific is not none and not current.specific %}
+                        <button type="submit" name="specific" value="1"{% if not is_specific %} class="secondary-action"{% endif %}
+                                aria-pressed="{{ 'true' if is_specific else 'false' }}">{% if is_specific %}✓ {% endif %}Specific</button>
+                        <button type="submit" name="specific" value="0"{% if not is_vague %} class="secondary-action"{% endif %}
+                                aria-pressed="{{ 'true' if is_vague else 'false' }}">{% if is_vague %}✓ {% endif %}Vague</button>
                     </form>
                     <form method="post" action="{{ url_for('ratings.delete', comment_id=comment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
