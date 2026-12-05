@@ -59,7 +59,7 @@ class ProfileTests(unittest.TestCase):
         page = self.client.get('/resumes').get_data(as_text=True)
         self.assertIn('Résumés in your review fields appear first', page)
         self.assertLess(page.index('SWE #'), page.index('Finance #'))
-        cards = re.findall(r"<article>(.*?)</article>", page, re.S)
+        cards = re.findall(r"<article\b[^>]*>(.*?)</article>", page, re.S)
         self.assertIn("In your fields", next(card for card in cards if "SWE #" in card))
         self.assertIn("Outside your fields", next(card for card in cards if "Finance #" in card))
 
