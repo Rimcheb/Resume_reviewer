@@ -2,7 +2,8 @@
 {% block title %}Comment | Resume Reviewer{% endblock %}
 {% block page_class %} submit-page{% endblock %}
 {% block content %}
-<header class="page-heading"><div><h1>{{ "Edit your comment" if comment else "Your comment" }}</h1>
+<header class="page-heading"><div><h1>{{ "Edit your comment" if comment else ("Reply to feedback" if parent else "Your comment") }}</h1>
+{% if parent %}<blockquote>{{ parent.content }}</blockquote>{% endif %}
 <p>Feedback on <a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">{{ resume.target_field or "Resume" }}</a></p></div></header>
 <p>Identify the passage or problem, explain why it matters, and suggest a concrete improvement.
     Suggest clearer wording for what actually happened; don't invent numbers or results.
@@ -11,8 +12,9 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form class="card editor after-card" method="post" action="{{ url_for('comments.edit', comment_id=comment.id) if comment else url_for('comments.create', resume_id=resume.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if not comment %}<input type="hidden" name="revision_id" value="{{ revision_id }}">{% endif %}
-    {% if not comment %}{% include "line_field.html" %}{% endif %}
+    {% if parent_id %}<input type="hidden" name="parent_id" value="{{ parent_id }}">{% endif %}
+    {% if not comment %}<input type="hidden" name="revision_id" value="{{ revision_id if revision_id else '' }}">{% endif %}
+    {% if not comment and not parent_id %}{% include "line_field.html" %}{% endif %}
     {% if sections %}
     {% include "review_sections.html" %}
     {% else %}

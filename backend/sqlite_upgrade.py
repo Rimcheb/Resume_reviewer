@@ -10,9 +10,9 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateColumn
 
-from backend.models import Base, Comment
+from backend.models import Base
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def backup_database(connection, backup_path):
@@ -65,13 +65,15 @@ def add_missing_schema(connection, tables, columns, indexes):
     Base.metadata.create_all(connection)  # create referenced tables before adding foreign keys
     for column in columns:
         definition = str(CreateColumn(column).compile(dialect=connection.dialect))
-        if column is Comment.__table__.c.revision_id:
-            definition += " REFERENCES resume_revisions(id)"
+        for foreign_key in column.foreign_keys:
+            target = foreign_key.column
+            definition += f" REFERENCES {target.table.name}({target.name})"
         connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
     if "review_credits" not in tables:  # existing peer reviews earn their credit
         connection.exec_driver_sql(
             "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
             " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
+            " AND c.is_deleted = 0 AND c.parent_id IS NULL"
         )
     if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
         connection.exec_driver_sql(
