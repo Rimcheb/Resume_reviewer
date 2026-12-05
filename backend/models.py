@@ -20,6 +20,8 @@ class User(Base):
     email = Column(Text, nullable=False, unique=True)
     display_name = Column(Text, nullable=False, server_default="")
     password_hash = Column(Text, nullable=False)
+    # Fields from FIELDS this member can review, one per line (a short, fixed list).
+    review_fields = Column(Text, nullable=False, server_default="")
     # Only ever goes up, so deleting a resume does not free a post for reuse.
     resumes_posted = Column(Integer, nullable=False, server_default="0")
     __table_args__ = (CheckConstraint(func.length(func.trim(email)) > 0),)
@@ -72,6 +74,8 @@ class Comment(Base):
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")
     created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
     review_seconds = Column(Integer)  # time from opening the resume to posting; None for follow-ups
+    line_number = Column(Integer)  # resume line the comment is about; None for follow-ups
+    line_text = Column(Text)  # that line's text when reviewed, to notice later edits
     __table_args__ = (
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_comments_resume_author", "resume_id", "author_id"),

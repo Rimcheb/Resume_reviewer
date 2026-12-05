@@ -5,3 +5,6 @@ instance/
 *.sqlite
 *.sqlite-*
 .env
+.env.*
+.vercel/
+backups/
