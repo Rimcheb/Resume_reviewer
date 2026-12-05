@@ -47,10 +47,18 @@
                     {% else %}
                     <p>Reviewed version unknown.</p>
                     {% endif %}
+                    {% if comment.review_seconds and comment.review_seconds >= deep_review %}
+                    <p class="badge">Deep review ({{ deep_review // 60 }}+ minutes)</p>
+                    {% endif %}
                     <div class="comment-text">{{ comment.content }}</div>
                     {% if not comment.is_deleted %}
+                    {% if comment.applied %}
+                    <p>✓ The owner applied this advice.</p>
+                    {% endif %}
                     {% if comment.id in ratings %}
-                    <p>Owner rated this {{ "helpful" if ratings[comment.id] else "not helpful" }}.</p>
+                    {% set rating = ratings[comment.id] %}
+                    <p>Owner rated this {{ "helpful" if rating.helpful else "not helpful" }}
+                        {%- if rating.specific is not none %} and {{ "specific" if rating.specific else "vague" }}{% endif %}.</p>
                     {% endif %}
                     {% if comment.pushes_exaggeration %}
                     <p class="flag">⚠ The owner says this advice pushes them to exaggerate.</p>
@@ -70,7 +78,21 @@
                         <button type="submit" name="flagged" value="1">This pushes me to exaggerate</button>
                         {% endif %}
                     </form>
+                    <form method="post" action="{{ url_for('ratings.applied', comment_id=comment.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        {% if comment.applied %}
+                        <button type="submit" name="applied" value="0">Undo "I used this"</button>
+                        {% else %}
+                        <button type="submit" name="applied" value="1">I used this</button>
+                        {% endif %}
+                    </form>
                     {% if comment.id in ratings %}
+                    <form method="post" action="{{ url_for('ratings.specificity', comment_id=comment.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <p class="note">Did it point to specific lines and changes?</p>
+                        <button type="submit" name="specific" value="1">Specific</button>
+                        <button type="submit" name="specific" value="0">Vague</button>
+                    </form>
                     <form method="post" action="{{ url_for('ratings.delete', comment_id=comment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <button type="submit">Remove rating</button>
@@ -94,23 +116,54 @@
         </ul>
     </section>
 
+    {% if reviews|length >= 2 %}
+    <section class="compare-section" aria-labelledby="compare-heading">
+        <h3 id="compare-heading">Compare reviews</h3>
+        <p class="note">Each row is one part of the review template. Where reviewers say the same
+            thing, it's probably worth changing; where they differ, use your own judgment or ask them.</p>
+        {% for key, label, hint in sections %}
+        <h4>{{ label }}</h4>
+        <div class="compare-row">
+            {% for review in reviews %}
+            <div class="compare-cell">
+                <p class="note"><a href="#comment-{{ review.comment.id }}">{{ review.comment.author_display_name }}</a></p>
+                <div class="comment-text">{{ review.parts[key] }}</div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
     <section class="comment-form-section" aria-labelledby="write-comment-heading">
-        <h3 id="write-comment-heading">Add feedback or a follow-up</h3>
+        {% if g.user.id == resume.user_id %}
+        <h3 id="write-comment-heading">Add a follow-up</h3>
         <form method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if current_revision %}
             <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
             {% endif %}
-            <label for="comment">Your comment</label>
-            <p id="comment-instructions" class="note">For useful feedback, identify the passage or problem,
-                explain why it matters, and suggest a concrete improvement. Suggest clearer wording for what
-                actually happened; don't invent numbers or results. Questions and owner follow-ups are welcome.</p>
+            <label for="comment">Your follow-up</label>
+            <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
             <textarea id="comment" name="comment" rows="6" maxlength="{{ comment_limit }}" required
-                aria-describedby="comment-instructions comment-limit"
-                placeholder="For example, describe what you actually did and who it helped."></textarea>
+                aria-describedby="comment-instructions comment-limit"></textarea>
             <p id="comment-limit" class="note">Up to {{ comment_limit }} characters. All authenticated members can read comments.</p>
-            <button type="submit">Post comment</button>
+            <button type="submit">Post follow-up</button>
         </form>
+        {% else %}
+        <h3 id="write-comment-heading">Write a review</h3>
+        <form method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_revision %}
+            <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
+            {% endif %}
+            <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
+            {% include "review_sections.html" %}
+            <p class="note">All authenticated members can read reviews.</p>
+            {% include "review_timer.html" %}
+            <button type="submit"{% if locked %} disabled{% endif %}>Post review</button>
+        </form>
+        {% endif %}
     </section>
 </div>
 {% endblock %}

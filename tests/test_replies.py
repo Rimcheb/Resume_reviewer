@@ -16,7 +16,7 @@ class ReplyTests(unittest.TestCase):
         self.setup_fixture()
         with self.app.app_context():
             self.revision = database.get_current_revision(self.resume['id'])['id']
-            self.parent = database.create_comment(self.resume['id'], self.peer['id'], 'Original advice', self.revision)
+            self.parent = database.create_comment(self.resume['id'], self.peer['id'], 'Original advice', revision_id=self.revision)
 
     def post(self, path, data):
         page = self.client.get('/account').get_data(as_text=True)
@@ -66,6 +66,17 @@ class ReplyTests(unittest.TestCase):
             self.assertEqual(self.reply(parent_id=parent).status_code, 400)
         self.assertEqual(self.client.get(f'/comments/{child["id"]}/reply').status_code, 404)
         self.assertEqual(self.app.test_client().get(f'/comments/{self.parent["id"]}/reply').status_code, 302)
+
+    def test_peer_reply_inherits_version_without_earning_a_review_credit(self):
+        with self.app.app_context():
+            member = database.create_user('third@example.org', 'test', 'Third member')
+        self.login(member['id'])
+        self.assertEqual(self.reply().status_code, 303)
+        with self.app.app_context():
+            reply = database.list_comments(self.resume['id'])[-1]
+            self.assertEqual(reply['revision_id'], self.revision)
+            self.assertIsNone(reply['review_seconds'])
+            self.assertEqual(database.review_balance(member['id'])['given'], 0)
 
     def test_parent_delete_preserves_replies_and_removes_rating(self):
         self.reply()

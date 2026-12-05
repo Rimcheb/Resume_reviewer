@@ -1,0 +1,71 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
+
+from backend.app import create_app
+from backend import database, sqlite_storage
+
+ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
+
+
+class ReviewTimerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+                               'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
+        self.addCleanup(self.app.extensions['database_engine'].dispose)
+        with self.app.app_context():
+            sqlite_storage.init_db()
+            self.owner = database.create_user('owner@example.com', 'x', 'Alex')['id']
+            self.peer = database.create_user('peer@example.com', 'x', 'Sam')['id']
+            self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
+        self.client = self.app.test_client()
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.peer
+
+    def open_minutes_ago(self, minutes):
+        self.client.get(f'/resumes/{self.resume}')          # records when the reviewer opened it
+        with self.app.app_context():
+            db = sqlite_storage.get_db()
+            db.execute(update(sqlite_storage.ReviewStart).values(started_at=int(time.time()) - minutes * 60))
+            db.commit()
+
+    def comments(self):
+        with self.app.app_context():
+            return database.list_comments(self.resume)
+
+    def test_early_post_keeps_draft_and_a_locked_countdown(self):
+        self.open_minutes_ago(4)
+        response = self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS)
+        page = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('My draft', page)
+        self.assertIn('id="review-timer"', page)
+        self.assertIn('disabled>Post comment', page)
+        self.assertEqual(self.comments(), [])
+
+    def test_failed_save_leaves_the_timer_so_a_retry_posts_once(self):
+        self.open_minutes_ago(6)
+        real_delete = sqlite_storage.delete
+        def failing_delete(table):
+            if table is sqlite_storage.ReviewStart:
+                raise OperationalError('clear timer', {}, Exception())
+            return real_delete(table)
+        with mock.patch.object(sqlite_storage, 'delete', side_effect=failing_delete):
+            with self.assertRaises(OperationalError):
+                self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS)
+        self.assertEqual(self.comments(), [])              # rolled back together
+        self.assertEqual(self.client.post(f'/resumes/{self.resume}/comments', data=ANSWERS).status_code, 303)
+        self.assertEqual(len(self.comments()), 1)
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(self.resume, self.peer))
+
+
+if __name__ == '__main__':
+    unittest.main()
