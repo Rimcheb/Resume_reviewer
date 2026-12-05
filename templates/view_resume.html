@@ -3,19 +3,21 @@
 {% block page_class %} review-page{% endblock %}
 {% block content %}
 <div class="resume-review">
-    <header class="review-header">
+    <header class="page-heading"><div>
         <p><a class="back-link" href="{{ back_url }}">{{ back_label }}</a></p>
-        <h2>{{ resume.target_field or "Review Resume" }}</h2>
+        <h1>{{ resume.target_field or "Review Resume" }}</h1>
         <p>Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
         <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>
-    </header>
+    </div></header>
 
-    <section class="resume-section" aria-labelledby="resume-heading">
+    <div class="review-grid">
+
+    <section class="card document editor" aria-labelledby="resume-heading">
         {% if resume.feedback_request %}
         <h3>Requested feedback</h3>
         <div class="feedback-request">{{ resume.feedback_request }}</div>
         {% endif %}
-        <h3 id="resume-heading">Resume</h3>
+        <h2 id="resume-heading">Resume</h2>
         <!-- Jinja escapes user text; CSS preserves line breaks. -->
         <div class="resume-text">{{ resume.content }}</div>
         {% if g.user.id == resume.user_id %}
@@ -27,14 +29,15 @@
         {% endif %}
     </section>
 
-    <section class="comments-section" aria-labelledby="comments-heading">
-        <h3 id="comments-heading">Discussion</h3>
+    <div class="card feedback">
+    <section class="editor" aria-labelledby="comments-heading">
+        <h2 id="comments-heading">Discussion</h2>
         <p>Comments are shown with the current resume and may refer to an earlier version.</p>
-        <ul class="comment-list">
+        <ul class="comment-list" role="list">
             {% for comment in comments %}
             <li>
-                <article id="comment-{{ comment.id }}">
-                    <p><a href="{{ url_for('ratings.reviewer', user_id=comment.author_id) }}">{{ comment.author_display_name }}</a> <span class="note">(reviewer #{{ comment.author_id }})</span>{% if comment.author_id == resume.user_id %} (resume owner){% endif %}
+                <article class="comment" id="comment-{{ comment.id }}">
+                    <p class="comment-author"><a href="{{ url_for('ratings.reviewer', user_id=comment.author_id) }}">{{ comment.author_display_name }}</a> <span class="note">(reviewer #{{ comment.author_id }})</span>{% if comment.author_id == resume.user_id %} <span class="owner-badge">Owner</span>{% endif %}
                         — <time title="{{ comment.created_at }} UTC">{{ comment.created_at | readable_date }}</time></p>
                     {% if comment.review_seconds and comment.review_seconds >= deep_review %}
                     <p class="badge">Deep review ({{ deep_review // 60 }}+ minutes)</p>
@@ -97,18 +100,45 @@
                 </article>
             </li>
             {% else %}
-            <li class="note">No comments yet.</li>
+            <li class="empty-state">No comments yet.</li>
             {% endfor %}
         </ul>
     </section>
 
+    <section class="editor comment-editor" aria-labelledby="write-comment-heading">
+        {% if g.user.id == resume.user_id %}
+        <h3 id="write-comment-heading">Add a follow-up</h3>
+        <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="comment">Your follow-up</label>
+            <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
+            <textarea id="comment" name="comment" rows="6" maxlength="{{ comment_limit }}" required
+                aria-describedby="comment-instructions comment-limit"></textarea>
+            <p id="comment-limit" class="note">Up to {{ comment_limit }} characters. All authenticated members can read comments.</p>
+            <button type="submit">Post follow-up</button>
+        </form>
+        {% else %}
+        <h3 id="write-comment-heading">Write a review</h3>
+        <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
+            {% include "review_sections.html" %}
+            <p class="note">All authenticated members can read reviews.</p>
+            {% include "review_timer.html" %}
+            <button type="submit"{% if locked %} disabled{% endif %}>Post review</button>
+        </form>
+        {% endif %}
+    </section>
+    </div>
+    </div>
+
     {% if reviews|length >= 2 %}
-    <section class="compare-section" aria-labelledby="compare-heading">
-        <h3 id="compare-heading">Compare reviews</h3>
+    <section class="card editor compare-section after-card" aria-labelledby="compare-heading">
+        <h2 id="compare-heading">Compare reviews</h2>
         <p class="note">Each row is one part of the review template. Where reviewers say the same
             thing, it's probably worth changing; where they differ, use your own judgment or ask them.</p>
         {% for key, label, hint in sections %}
-        <h4>{{ label }}</h4>
+        <h3>{{ label }}</h3>
         <div class="compare-row">
             {% for review in reviews %}
             <div class="compare-cell">
@@ -120,30 +150,5 @@
         {% endfor %}
     </section>
     {% endif %}
-
-    <section class="comment-form-section" aria-labelledby="write-comment-heading">
-        {% if g.user.id == resume.user_id %}
-        <h3 id="write-comment-heading">Add a follow-up</h3>
-        <form method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label for="comment">Your follow-up</label>
-            <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
-            <textarea id="comment" name="comment" rows="6" maxlength="{{ comment_limit }}" required
-                aria-describedby="comment-instructions comment-limit"></textarea>
-            <p id="comment-limit" class="note">Up to {{ comment_limit }} characters. All authenticated members can read comments.</p>
-            <button type="submit">Post follow-up</button>
-        </form>
-        {% else %}
-        <h3 id="write-comment-heading">Write a review</h3>
-        <form method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
-            {% include "review_sections.html" %}
-            <p class="note">All authenticated members can read reviews.</p>
-            {% include "review_timer.html" %}
-            <button type="submit"{% if locked %} disabled{% endif %}>Post review</button>
-        </form>
-        {% endif %}
-    </section>
 </div>
 {% endblock %}
