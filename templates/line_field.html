@@ -1,0 +1,6 @@
+{# Which resume line a comment is about; version notices a resume edited since the page opened. #}
+<input type="hidden" name="version" value="{{ version }}">
+<label for="line">Resume line {{ "(required)" if line_required else "(optional)" }}</label>
+<input id="line" name="line" type="number" min="1" max="{{ line_count }}" value="{{ line or '' }}"
+       inputmode="numeric" aria-describedby="line-note" {{ "required" if line_required }}>
+<p id="line-note" class="note">The number shown next to the line in the resume (1 to {{ line_count }}).</p>

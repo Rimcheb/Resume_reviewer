@@ -54,7 +54,7 @@ class RevisionTests(unittest.TestCase):
         edit = self.client.post(url + '/edit', data={'csrf_token': owner_token,
             'resume': 'New résumé text', 'target_field': 'Research', 'feedback_request': 'New context'})
         self.assertEqual(edit.status_code, 303)
-        answers = {'csrf_token': token, 'revision_id': viewed, 'clarity': 'Clear',
+        answers = {'csrf_token': token, 'revision_id': viewed, 'line': '1', 'clarity': 'Clear',
                    'formatting': 'Easy to scan', 'role_fit': 'Relevant', 'top_changes': 'Add a date'}
         with patch('backend.comments.review_seconds', return_value=600):
             posted = peer.post(url + '/comments', data=answers)
@@ -71,6 +71,7 @@ class RevisionTests(unittest.TestCase):
             review = database.list_comments(self.resume['id'])[-1]
             self.assertEqual(review['review_seconds'], 600)
             self.assertEqual(review['revision_id'], int(viewed))
+            self.assertEqual(review['line_text'], 'Resume text')
 
     def test_noop_edits_do_not_create_versions_and_context_changes_do(self):
         with self.app.app_context():

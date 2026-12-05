@@ -1,0 +1,99 @@
+"""#141: oversize files get a red "File too big" message, never the host's error page."""
+from io import BytesIO
+from unittest.mock import patch
+import re
+import unittest
+from backend import database
+from test_auth import AuthTests
+
+TOO_BIG = 'File too big. Upload something under 2 MB'
+
+
+class UploadLimitTests(unittest.TestCase):
+    setUp = AuthTests.setUp
+
+    def sign_in(self):
+        with self.app.app_context():
+            owner = database.create_user('owner@example.com', 'unused')
+        with self.client.session_transaction() as session:
+            session['user_id'] = owner['id']
+        return self.client.get('/resumes/new').get_data(as_text=True)
+
+    def test_form_carries_the_limit_and_a_hidden_red_message(self):
+        page = self.sign_in()
+        self.assertIn(f'data-max-bytes="{2 * 1024 * 1024}"', page)
+        self.assertRegex(page, r'id="file-too-big" class="message-error" role="alert" hidden>' + re.escape(TOO_BIG))
+        self.assertIn('upload_limit.js', page)
+
+    def test_file_size_is_checked_separately_from_the_form(self):
+        limit = 2 * 1024 * 1024
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.sign_in()).group(1)
+        with patch('backend.uploads.subprocess.Popen') as parse:
+            parse.return_value.communicate.return_value = (b'"Resume text"', None)
+            parse.return_value.returncode = 0
+            for size, status in ((limit + 1, 413), (limit, 200)):
+                with self.subTest(size=size):
+                    response = self.client.post('/resumes', data={
+                        'csrf_token': token, 'target_field': 'Research',
+                        'resume_file': (BytesIO(b'x' * size), 'resume.docx')})
+                    response.request.close()
+                    response.request.environ['wsgi.input'].close()
+                    self.assertEqual(response.status_code, status)
+                    if size == limit:
+                        self.assertIn('Resume text', response.get_data(as_text=True))
+            self.assertEqual(parse.call_count, 1)
+
+    def test_server_gives_the_same_red_message_when_a_big_file_gets_through(self):
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.sign_in()).group(1)
+        response = self.client.post('/resumes', data={
+            'csrf_token': token, 'target_field': 'Software engineering', 'resume': '',
+            'resume_file': (BytesIO(b'%PDF-' + b'x' * (3 * 1024 * 1024)), 'big.pdf')})
+        response.request.close()
+        response.request.environ['wsgi.input'].close()
+        self.assertEqual(response.status_code, 413)
+        page = response.get_data(as_text=True)
+        self.assertIn('class="message-error"', page)
+        self.assertIn(TOO_BIG, page)
+
+
+class InputModeTests(unittest.TestCase):
+    """#142: the form shows upload OR paste, never both at once."""
+    setUp = AuthTests.setUp
+    sign_in = UploadLimitTests.sign_in
+
+    def checked_mode(self, page):
+        return re.search(r'id="mode-(\w+)" name="input_mode" value="\w+" checked', page).group(1)
+
+    def post(self, **data):
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.client.get('/resumes/new').get_data(as_text=True)).group(1)
+        values = {'csrf_token': token, 'target_field': 'Software engineering', 'resume': 'Pasted text'}
+        values.update(data)
+        response = self.client.post('/resumes', data=values)
+        response.request.close()
+        response.request.environ['wsgi.input'].close()
+        return response
+
+    def test_new_form_starts_on_upload(self):
+        self.assertEqual(self.checked_mode(self.sign_in()), 'upload')
+
+    def test_paste_mode_saves_text_and_ignores_a_leftover_file(self):
+        self.sign_in()
+        response = self.post(input_mode='paste', resume_file=(BytesIO(b'not a resume'), 'old.pdf'))
+        self.assertEqual(response.status_code, 303)
+        with self.app.app_context():
+            self.assertEqual(database.list_resumes()[0]['content'], 'Pasted text')
+
+    def test_upload_mode_without_a_file_asks_for_one_and_stays_on_upload(self):
+        self.sign_in()
+        response = self.post(input_mode='upload')
+        self.assertEqual(response.status_code, 400)
+        page = response.get_data(as_text=True)
+        self.assertIn('Choose a PDF or Word file to upload', page)
+        self.assertEqual(self.checked_mode(page), 'upload')
+        with self.app.app_context():
+            self.assertEqual(database.list_resumes(), [])
+
+    def test_paste_errors_stay_on_paste(self):
+        self.sign_in()
+        page = self.post(input_mode='paste', resume=' ').get_data(as_text=True)
+        self.assertEqual(self.checked_mode(page), 'paste')

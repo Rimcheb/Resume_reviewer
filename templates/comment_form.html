@@ -14,6 +14,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if parent_id %}<input type="hidden" name="parent_id" value="{{ parent_id }}">{% endif %}
     {% if not comment %}<input type="hidden" name="revision_id" value="{{ revision_id if revision_id else '' }}">{% endif %}
+    {% if not comment and not parent_id %}{% include "line_field.html" %}{% endif %}
     {% if sections %}
     {% include "review_sections.html" %}
     {% else %}
