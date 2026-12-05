@@ -288,22 +288,23 @@ def import_file(resume_id=None):
 def review_upload(upload, resume=None):
     """Fill the editable form with imported text, or keep the draft on error."""
     pasted = request.form.get("resume", "")
+    original_format = request.form.get("content_format", "plain")
     target = request.form.get("target_field", "")
     feedback = request.form.get("feedback_request", "")
     if upload is None or not upload.filename:
-        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume), 400
+        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume, original_format), 400
     try:
         content = extract_upload(upload)
     except UploadError as error:
-        return submission_form(pasted, target, feedback, str(error), resume), error.status
+        return submission_form(pasted, target, feedback, str(error), resume, original_format), error.status
     if content is None:
-        return submission_form(pasted, target, feedback, UNREADABLE_FILE, resume), 400
+        return submission_form(pasted, target, feedback, UNREADABLE_FILE, resume, original_format), 400
     if not content.strip():
         return submission_form(pasted, target, feedback,
-            "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume), 400
+            "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume, original_format), 400
     if len(content) > RESUME_LIMIT:
         return submission_form(pasted, target, feedback,
-            "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume), 400
+            "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume, original_format), 400
     flash("File imported. Review the extracted text below, remove private details, and submit when ready. Nothing has been saved yet.")
     return submission_form(content, target, feedback, resume=resume, input_mode="paste")
 
