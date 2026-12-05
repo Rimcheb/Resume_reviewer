@@ -35,13 +35,15 @@
     <label for="resume_file">Upload your resume (PDF or Word .docx)</label>
     <input id="resume_file" name="resume_file" type="file" accept=".pdf,.docx"
            aria-describedby="resume-file-note">
-    <p id="resume-file-note" class="note">Up to 2 MB. We keep only the text, never the file.
-        If you choose a file, its text replaces the text below.</p>
+    <button type="submit" aria-describedby="resume-file-note" formnovalidate
+            formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
+    <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
+        Check and edit the text before saving. Only the text is saved.</p>
 
-    <label for="resume">Or paste your resume</label>
+    <label for="resume">Resume text</label>
     <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
-    <p id="resume-note" class="note">Up to {{ resume_limit }} characters. Paste text or upload a PDF/DOCX.</p>
+    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>
 </form>
 {% if resume %}<p><a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">Back to resume</a></p>{% endif %}
