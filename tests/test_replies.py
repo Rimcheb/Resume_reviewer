@@ -43,7 +43,7 @@ class ReplyTests(unittest.TestCase):
         self.assertIn('class="comment-reply"', page)
         self.assertIn('Thanks for the advice', page)
         for comment in (self.parent, child):
-            article = re.search(rf'<article id="comment-{comment["id"]}">(.*?)</article>', page, re.S)
+            article = re.search(rf'<article\b[^>]*\bid="comment-{comment["id"]}"[^>]*>(.*?)</article>', page, re.S)
             self.assertIsNotNone(article)
             link = re.search(r'<a href="([^"]+)">View reviewed version</a>', article.group(1))
             self.assertIsNotNone(link)
