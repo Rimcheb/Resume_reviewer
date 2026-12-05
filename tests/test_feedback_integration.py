@@ -18,7 +18,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
         with self.app.app_context():
             record = database.create_resume(self.owner['id'], '<p><strong>Original</strong></p>', 'Software engineering', '', 'html')
             original_revision = database.get_current_revision(record['id'])
-            comment = database.create_comment(record['id'], self.other['id'], 'About the original', original_revision['id'])
+            comment = database.create_comment(record['id'], self.other['id'], 'About the original', revision_id=original_revision['id'])
         result = self.post(f'/resumes/{record["id"]}/import', data={'content_format': 'html', 'resume': '<p>Draft</p>'}, payload=fixtures.docx_bytes())
         self.assertEqual(result.status_code, 200)
         self.assertIn('name="content_format" value="plain"', result.get_data(as_text=True))

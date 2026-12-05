@@ -8,13 +8,16 @@
 <p>Paste your resume or upload a PDF or Word file to get feedback.</p>
 {% endif %}
 <p id="submission-audience">All authenticated members can read your resume and feedback request.
-    Remove contact details and anything you do not want to share before posting.</p>
-{% if preview %}
+    We try to hide email addresses and phone numbers automatically, but this can miss some
+    formats. Remove your name, contact details and anything else you do not want to share
+    before posting.</p>
+<p>Reviewing is free. There are no fees.</p>
+{% if preview_content is not none %}
 <section class="resume-preview" aria-labelledby="preview-heading">
     <h3 id="preview-heading">Preview only — not published</h3>
     <h4>{{ target_field }}</h4>
-    {% if feedback_request %}<p>Requested feedback</p><div class="feedback-request">{{ feedback_request }}</div>{% endif %}
-    <div class="resume-text{% if content_format == 'html' %} rich-resume{% endif %}">{{ content|resume_content(content_format) }}</div>
+    {% if feedback_request %}<p>Requested feedback</p><div class="feedback-request">{{ preview_feedback }}</div>{% endif %}
+    <div class="resume-text{% if content_format == 'html' %} rich-resume{% endif %}">{{ preview_content|resume_content(content_format) }}</div>
     <p><a href="#resume">Back to editing</a></p>
 </section>
 {% endif %}
