@@ -6,12 +6,18 @@ import sqlite3
 from backend import database
 from backend.rich_text import prepare_content, render_content
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+import test_identity
 
 
 class RichTextTests(unittest.TestCase):
-    setUp = Fixture.setUp
-    login = Fixture.login
+    login = test_identity.IdentityTests.login
+
+    def setUp(self):
+        test_identity.IdentityTests.setUp(self)
+        # The owner has used the first free post. One peer review earns the next.
+        with self.app.app_context():
+            peer_resume = database.create_resume(self.peer['id'], 'Peer resume', 'Research', '')
+            database.create_comment(peer_resume['id'], self.owner['id'], 'Clear experience section')
 
     def submit(self, content, content_format='html', path='/resumes'):
         page = self.client.get('/resumes/new').get_data(as_text=True)
@@ -61,6 +67,26 @@ class RichTextTests(unittest.TestCase):
         self.assertIn('&lt;strong&gt;literal&lt;/strong&gt;', page)
         self.assertEqual(str(render_content('<script>bad()</script><p>Safe</p>', 'html')), '<p>Safe</p>')
 
+    def test_create_and_edit_redact_across_formatting(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        response = self.submit('<p><strong>Contact:</strong> sam@<em>example.org</em></p>')
+        self.assertEqual(response.status_code, 303)
+        with self.app.app_context():
+            saved = database.list_resumes()[0]
+            self.assertEqual(saved['content'], '<p><strong>Contact:</strong> [email]<em></em></p>')
+        updated = self.submit('<p>+44 20 <b>7946</b> 0958</p><p>2019 - 2023 Analyst</p>',
+                              path=response.location + '/edit')
+        self.assertEqual(updated.status_code, 303)
+        with self.app.app_context():
+            saved = database.get_resume_by_id(saved['id'])
+            self.assertEqual(saved['content'], '<p>[phone]<b></b></p><p>2019 - 2023 Analyst</p>')
+
+    def test_length_limit_also_applies_after_contact_redaction(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        response = self.submit('<p>' + 'a@b.c ' * 3000 + '</p>')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('20,000 characters', response.get_data(as_text=True))
+
     def test_version_three_upgrade_marks_existing_resumes_plain(self):
         with closing(sqlite3.connect(self.path)) as conn:
             conn.execute('ALTER TABLE resumes DROP COLUMN content_format')
@@ -72,6 +98,3 @@ class RichTextTests(unittest.TestCase):
             self.assertEqual(record['content_format'], 'plain')
             self.assertEqual(record['content'], 'Resume text')
             self.assertFalse(upgrade_db(Path(self.temp.name) / 'unused.sqlite'))
-
-
-del Fixture

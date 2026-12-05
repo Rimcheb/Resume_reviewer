@@ -4,7 +4,7 @@ This is for CS162's final assignment.
 
 Get honest, specific feedback on your résumé from peers who know your field, and give feedback in return.
 
-[Live app](https://resumereviewer.pythonanywhere.com/)
+[Live app](https://resume-reviewer-testing.vercel.app/login)
 
 
 [Write up and Analysis](https://docs.google.com/document/d/1GaK4-kPtZVnA47MxypeM9CTyszr_W4Uas1ApG-ajEgU/edit?tab=t.0#heading=h.qcmfzo2b1jwy)
@@ -43,5 +43,6 @@ flask --app app run
 
 See .env.example for configuration names; it is a reference, not an automatically
 loaded configuration file. Production must supply a stable secret through the host
-environment and use secure cookies over HTTPS. See docs/DATABASE_SETUP.md for
-initialization safeguards. Account routes are /register, /login and /account.
+environment and use secure cookies over HTTPS. See the database guide for
+[initial setup](docs/DATABASE_SETUP.md) and [backup and restore](docs/DATABASE_SETUP.md#backup-and-restore).
+Account routes are /register, /login and /account.

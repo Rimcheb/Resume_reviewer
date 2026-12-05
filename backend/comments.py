@@ -1,5 +1,8 @@
 """Validate and save feedback from authenticated members."""
 
+import math
+import time
+
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from backend import database
@@ -8,6 +11,37 @@ from backend.permissions import require_owner
 
 bp = Blueprint("comments", __name__)
 COMMENT_LIMIT = 5000
+SECTION_LIMIT = 1200  # four sections plus labels stay under COMMENT_LIMIT
+
+# The review template from the survey: (form name, label, hint).
+SECTIONS = (
+    ("clarity", "Clarity & grammar", "Typos, unclear sentences, wording that could be tighter."),
+    ("formatting", "Formatting", "Layout, length, consistency, how easy it is to skim."),
+    ("role_fit", "Fit for the target role", "What a recruiter in this field would look for and miss."),
+    ("top_changes", "Top 3 changes, and why", "Number them 1 to 3. Say where each change goes and why it matters."),
+)
+
+# Survey: most people expect about 15 minutes per review; 5 filters out drive-by reviews.
+MIN_REVIEW_SECONDS = 5 * 60
+TARGET_REVIEW_SECONDS = 15 * 60
+DEEP_REVIEW_SECONDS = 30 * 60
+
+
+def review_started(resume_id):
+    """Record (once) when the signed-in reviewer opened this resume, and return it."""
+    return database.start_review(resume_id, g.user["id"], int(time.time()))
+
+
+def timer_context(elapsed):
+    """Template values for the review countdown; locked until the minimum has passed."""
+    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS,
+            "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
+
+
+def review_seconds(resume_id):
+    """Seconds since the signed-in reviewer opened the resume, or None if they never did."""
+    started = database.get_review_start(resume_id, g.user["id"])
+    return None if started is None else int(time.time()) - started
 
 
 def comment_error(content):
@@ -17,10 +51,44 @@ def comment_error(content):
     return None
 
 
+HEADINGS = tuple(f"{label}:" for _, label, _ in SECTIONS)
+
+
+def review_content(form):
+    """Join the template sections into one comment; return an error message if one is wrong.
+
+    Saving the sections as labelled text keeps the database unchanged. An answer may not
+    contain a line that is itself a heading, so review_sections() always finds the real ones.
+    """
+    parts = [(label, form.get(key, "").replace("\r\n", "\n").strip()) for key, label, _ in SECTIONS]
+    if not all(text for _, text in parts):
+        return None, "Fill in every section of the review."
+    if any(len(text) > SECTION_LIMIT for _, text in parts):
+        return None, f"Keep each section within {SECTION_LIMIT:,} characters."
+    if any(line.strip() in HEADINGS for _, text in parts for line in text.split("\n")):
+        return None, "Reword any line that is only a section heading, such as \"Formatting:\"."
+    return "\n\n".join(f"{label}:\n{text}" for label, text in parts), None
+
+
+def review_sections(content):
+    """Split a saved template review into {form name: answer}, or None for free text.
+
+    Line endings are normalized first: browsers send CRLF when a form is edited.
+    """
+    lines = content.replace("\r\n", "\n").split("\n")
+    starts = [i for i, line in enumerate(lines) if line in HEADINGS]
+    if [lines[i] for i in starts] != list(HEADINGS) or starts[0] != 0:
+        return None
+    ends = starts[1:] + [len(lines)]
+    values = {key: "\n".join(lines[start + 1:end]).strip()
+              for (key, _, _), start, end in zip(SECTIONS, starts, ends)}
+    return values if all(values.values()) else None
+
+
 @bp.post("/resumes/<int:resume_id>/comments")
 @login_required
 def create(resume_id):
-    """Save a comment under the session author, including owner follow-ups."""
+    """Save a review from the template, or a free-text follow-up from the resume owner."""
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
@@ -32,17 +100,34 @@ def create(resume_id):
     parent = database.get_comment_by_id(parent_id) if parent_id is not None else None
     if parent_id is not None and (parent is None or parent["resume_id"] != resume_id or parent["is_deleted"] or parent["parent_id"] is not None):
         abort(400)
-    content = request.form.get("comment", "")
-    error = comment_error(content)
+    is_owner = resume["user_id"] == g.user["id"]
+    spent = None
+    is_review = not is_owner and parent is None
+    if not is_review:  # follow-ups and direct replies use free text
+        content = request.form.get("comment", "")
+        error = comment_error(content)
+    else:
+        spent = review_seconds(resume_id)
+        content, error = review_content(request.form)
+        if error is None and spent is None:
+            error = "Open the resume page and read it before posting a review."
+        elif error is None and spent < MIN_REVIEW_SECONDS:
+            minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
+            error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
+                     f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
     if error is not None:
-        return render_template("comment_form.html", resume=resume, content=content,
+        # The draft is kept; an early review also keeps the countdown, with posting still locked.
+        return render_template("comment_form.html", resume=resume, content=content or "",
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
+                               sections=SECTIONS if is_review else None,
+                               section_limit=SECTION_LIMIT, values=request.form,
                                revision_id=parent["revision_id"] if parent else request.form.get("revision_id", ""),
-                               parent_id=parent_id, parent=parent), 400
+                               parent_id=parent_id, parent=parent, **timer_context(spent)), 400
     raw_revision = request.form.get("revision_id", "")
     try:
         revision_id = parent["revision_id"] if parent else (int(raw_revision) if raw_revision else None)
-        comment = database.create_comment(resume_id, g.user["id"], content, revision_id, parent_id)
+        comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
+                                          revision_id=revision_id, parent_id=parent_id)
     except ValueError:
         abort(400)
     return redirect(url_for("resumes.detail", resume_id=resume_id,
@@ -61,11 +146,18 @@ def edit(comment_id):
     if resume is None:
         abort(404)
     content = comment["content"]
+    # A template review stays a template review; owner follow-ups and older comments stay free text.
+    values = review_sections(content) if comment["author_id"] != resume["user_id"] and comment["parent_id"] is None else None
+    structured = values is not None
     error = None
     status = 200
     if request.method == "POST":
-        content = request.form.get("comment", "")
-        error = comment_error(content)
+        if structured:
+            content, error = review_content(request.form)
+            values = request.form
+        else:
+            content = request.form.get("comment", "")
+            error = comment_error(content)
         if error is None:
             if not database.update_comment(comment_id, content):
                 abort(404)
@@ -74,7 +166,9 @@ def edit(comment_id):
                                     _anchor=f"comment-{comment_id}"), code=303)
         status = 400
     return render_template("comment_form.html", resume=resume, comment=comment,
-                           content=content, error=error, comment_limit=COMMENT_LIMIT), status
+                           content=content or "", error=error, comment_limit=COMMENT_LIMIT,
+                           sections=SECTIONS if structured else None,
+                           section_limit=SECTION_LIMIT, values=values), status
 
 
 @bp.post("/comments/<int:comment_id>/delete")
