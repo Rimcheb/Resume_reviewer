@@ -151,6 +151,10 @@ def get_open_claim(resume_id):
     return current_app.extensions["storage"].get_open_claim(resume_id)
 
 
+class ClaimUnavailable(Exception):
+    """The reviewer can retry when storage is available."""
+
+
 def claim_review(resume_id, reviewer_id, hours):
     """Open a review claim due in `hours`; None if the resume is already claimed."""
     return current_app.extensions["storage"].claim_review(resume_id, reviewer_id, hours)

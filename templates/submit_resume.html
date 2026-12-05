@@ -7,17 +7,25 @@
 {% else %}
 <p>Paste your resume or upload a PDF or Word file to get feedback.</p>
 {% endif %}
-{% set private = request.form.get("private") == "1" if request.method == "POST" else (resume and resume.share_token) %}
-<p id="submission-audience">{% if private %}Only you and signed-in people who have your share link can read
-    this resume and feedback request.{% else %}All signed-in members can read your resume and feedback request.{% endif %}
-    We try to hide email addresses and phone numbers automatically, but this can miss some
-    formats. Remove your name, contact details and anything else you do not want to share
-    before posting.</p>
+{% set private = request.form.get("private") == "1" if "private" in request.form else (resume and resume.share_token) %}
 <p>Reviewing is free. There are no fees.</p>
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
 <form method="post" enctype="multipart/form-data"
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="resume-visibility">
+        <legend>Who can read your resume and feedback request?</legend>
+        <input type="radio" id="public-visibility" name="private" value="0"{% if not private %} checked{% endif %}>
+        <label for="public-visibility">All signed-in members</label>
+        <input type="radio" id="private-visibility" name="private" value="1"{% if private %} checked{% endif %}>
+        <label for="private-visibility">Only people with my link</label>
+        <p id="submission-audience">
+            <span class="public-audience">All signed-in members can read your resume and feedback request.</span>
+            <span class="private-audience">Only you and signed-in people who have your share link can read this resume and feedback request. Private resumes are hidden from Browse.</span>
+        </p>
+    </fieldset>
+    <p>We try to hide email addresses and phone numbers automatically, but this can miss some
+        formats. Remove your name, contact details and anything else you do not want to share before posting.</p>
     <label for="target_field">Target field</label>
     <select id="target_field" name="target_field" required>
         <option value="">Choose a field</option>
@@ -44,10 +52,6 @@
     <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
     <p id="resume-note" class="note">Up to {{ resume_limit }} characters. Paste text or upload a PDF/DOCX.</p>
-    <label><input type="checkbox" name="private" value="1" aria-describedby="private-note"
-                  {% if private %}checked{% endif %}> Private: only people I send the link to</label>
-    <p id="private-note" class="note">Private resumes are hidden from Browse. After saving, you get a
-        link to send to people you know; they need an account to open it.</p>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>
 </form>
 {% if resume %}<p><a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">Back to resume</a></p>{% endif %}

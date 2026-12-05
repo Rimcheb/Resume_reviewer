@@ -46,6 +46,16 @@ class LineCommentTests(unittest.TestCase):
     def page(self):
         return self.client.get(f'/resumes/{self.resume}').get_data(as_text=True)
 
+    def test_legacy_line_number_without_a_quote_stays_plain_text(self):
+        with self.app.app_context():
+            database.create_comment(self.resume, self.peer, 'Older feedback', line_number=2)
+
+        for content in ('Summary\nSystems project', 'Summary'):
+            self.edit_resume(content)
+            page = self.page()
+            self.assertIn('Originally on line 2', page)
+            self.assertNotIn('href="#line-2"', page)
+
     def test_link_is_withheld_once_the_line_changes(self):
         self.assertEqual(self.post('2', self.version()).status_code, 303)
         self.assertIn('href="#line-2">On line 2', self.page())

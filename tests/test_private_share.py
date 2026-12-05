@@ -40,6 +40,18 @@ class PrivateShareTests(unittest.TestCase):
         self.assertEqual(self.token(), 'tok-1')
         self.assertFalse(self.in_browse())
 
+    def test_edit_preserves_visibility_until_the_owner_chooses(self):
+        client = self.as_owner()
+        url = f'/resumes/{self.resume}/edit'
+        fields = {'resume': 'Updated research', 'target_field': 'Research'}
+        self.assertEqual(client.post(url, data=fields).status_code, 303)
+        self.assertEqual(self.token(), 'tok-1')
+        self.assertEqual(client.post(url, data={**fields, 'private': '0'}).status_code, 303)
+        self.assertIsNone(self.token())
+        self.assertEqual(client.post(url, data={**fields, 'private': '1'}).status_code, 303)
+        self.assertTrue(self.token())
+        self.assertFalse(self.in_browse())
+
     def test_replace_link_in_one_step_and_stay_private(self):
         response = self.as_owner().post(f'/resumes/{self.resume}/share-link')
         self.assertEqual(response.status_code, 303)
@@ -65,9 +77,9 @@ class PrivateShareTests(unittest.TestCase):
         client = self.as_owner()
         detail = client.get(f'/resumes/{self.resume}').get_data(as_text=True)
         edit = client.get(f'/resumes/{self.resume}/edit').get_data(as_text=True)
-        for page in (detail, edit):
-            self.assertIn('people who have', page)
-            self.assertNotIn('All signed-in members can read', page)
+        self.assertIn('people who have', detail)
+        self.assertNotIn('All signed-in members can read', detail)
+        self.assertIn('id="private-visibility" name="private" value="1" checked', edit)
         with self.app.app_context():
             public = database.create_resume(self.owner, 'Public text', 'Research', '')['id']
         self.assertIn('All signed-in members can read', client.get(f'/resumes/{public}/edit').get_data(as_text=True))

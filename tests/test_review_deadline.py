@@ -68,10 +68,38 @@ class ReviewDeadlineTests(unittest.TestCase):
         finally:
             locker.execute('COMMIT')
             locker.close()
-        self.assertEqual(response.status_code, 303)
-        self.assertIn('already reviewing', self.client.get(response.headers['Location']).get_data(as_text=True))
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('Please try again', response.get_data(as_text=True))
         response = self.client.post(f'/resumes/{self.resume}/claim', follow_redirects=True)  # after it committed
         self.assertIn('already reviewing', response.get_data(as_text=True))
+
+    def test_private_claim_follows_the_same_audience_as_the_resume(self):
+        with self.app.app_context():
+            record = database.create_resume(self.owner, 'Private text', 'Research', '', share_token='review-invite')
+        url = f"/resumes/{record['id']}/claim"
+        self.assertEqual(self.client.post(url).status_code, 404)
+        with self.app.app_context():
+            self.assertIsNone(database.get_open_claim(record['id']))
+        self.client.get('/r/review-invite', follow_redirects=True)
+        self.assertEqual(self.client.post(url).status_code, 303)
+        with self.app.app_context():
+            self.assertEqual(database.get_open_claim(record['id'])['reviewer_id'], self.peer)
+
+    def test_storage_failure_asks_to_retry_without_recording_a_claim(self):
+        real_flush = sqlite_storage.Session.flush
+
+        def fail_claim(session, *args, **kwargs):
+            if any(isinstance(row, sqlite_storage.ReviewClaim) for row in session.new):
+                raise OperationalError('save', {}, OSError())
+            return real_flush(session, *args, **kwargs)
+
+        with mock.patch.object(sqlite_storage.Session, 'flush', fail_claim):
+            response = self.client.post(f'/resumes/{self.resume}/claim')
+        self.assertEqual(response.status_code, 503)
+        self.assertIn('Please try again', response.get_data(as_text=True))
+        self.assertNotIn('already reviewing', response.get_data(as_text=True))
+        with self.app.app_context():
+            self.assertIsNone(database.get_open_claim(self.resume))
 
     def test_review_and_claim_outcome_commit_together(self):
         self.client.post(f'/resumes/{self.resume}/claim')

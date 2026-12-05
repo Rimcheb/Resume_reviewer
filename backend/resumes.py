@@ -110,7 +110,10 @@ UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as
 
 def chosen_share_token(current=None):
     """Keep (or create) a share token when Private is ticked; None makes the resume public."""
-    if request.form.get("private") != "1":
+    choice = request.form.get("private", "0")
+    if choice not in ("0", "1"):
+        abort(400)
+    if choice == "0":
         return None
     return current or secrets.token_urlsafe(16)
 
@@ -213,9 +216,11 @@ def edit(resume_id):
         error = submission_error(content, target_field, feedback_request)
         if error is not None:
             return submission_form(content, target_field, feedback_request, error, resume), 400
+        privacy = {}
+        if "private" in request.form:
+            privacy["share_token"] = chosen_share_token(resume["share_token"])
         changed = database.update_resume(resume_id, redact(content), redact(target_field.strip()),
-                                         redact(feedback_request),
-                                         share_token=chosen_share_token(resume["share_token"]))
+                                         redact(feedback_request), **privacy)
         if not changed:
             abort(404)
         flash("Resume updated. Existing comments were kept.")
@@ -231,9 +236,14 @@ def claim(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    require_viewer(resume)
     if resume["user_id"] == g.user["id"]:
         abort(403)
-    if database.claim_review(resume_id, g.user["id"], CLAIM_HOURS) is None:
+    try:
+        result = database.claim_review(resume_id, g.user["id"], CLAIM_HOURS)
+    except database.ClaimUnavailable:
+        return render_template("error.html", message="Could not save your claim. Please try again."), 503
+    if result is None:
         flash("Another member is already reviewing this resume.")
     else:
         flash(f"Claimed. Post your review within {CLAIM_HOURS} hours.")

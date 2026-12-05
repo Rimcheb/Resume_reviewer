@@ -9,6 +9,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
+from backend.database import ClaimUnavailable
 from backend.fields import normalize_field
 from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, ReviewCredit, ReviewStart, User
 from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command
@@ -553,8 +554,7 @@ def get_open_claim(resume_id):
 def claim_review(resume_id, reviewer_id, hours):
     """Expire overdue claims, then open one due in `hours`, in one transaction.
 
-    Returns None if another member holds the open claim, including when their claim
-    holds the SQLite write lock at the same moment.
+    Returns None for a confirmed open claim. A busy or unavailable database can be retried.
     """
     db = get_db()
     db.commit()  # end this request's read transaction, so the write below queues for the lock
@@ -567,9 +567,14 @@ def claim_review(resume_id, reviewer_id, hours):
         db.refresh(claim)
         result = claim_data(claim)
         db.commit()
-    except (IntegrityError, OperationalError):  # one-open-claim index, or a concurrent claim's lock
+    except IntegrityError:
         db.rollback()
-        return None
+        if get_open_claim(resume_id) is not None:
+            return None
+        raise
+    except OperationalError as error:
+        db.rollback()
+        raise ClaimUnavailable() from error
     except SQLAlchemyError:
         db.rollback()
         raise
