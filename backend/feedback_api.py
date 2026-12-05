@@ -12,7 +12,7 @@ from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error, submitted_content
 
 
 def json_fields(*names):
@@ -23,6 +23,22 @@ def json_fields(*names):
     if any(not isinstance(data[name], str) for name in names):
         abort(400)
     return [data[name] for name in names]
+
+
+def resume_fields():
+    data = request.get_json()
+    if isinstance(data, dict) and "content_format" in data:
+        content, field, feedback, content_format = json_fields("content", "target_field", "feedback_request", "content_format")
+    else:
+        content, field, feedback = json_fields("content", "target_field", "feedback_request")
+        content_format = "plain"
+    try:
+        content, content_format = submitted_content(content, content_format)
+    except ValueError:
+        abort(400)
+    if submission_error(content, field, feedback, content_format):
+        abort(400)
+    return content, field, redact(feedback), content_format
 
 
 def existing_resume(resume_id):
@@ -59,7 +75,7 @@ def binary_field(name):
 def create_app(config=None):
     """Run only the JSON API; there are no login routes or browser sessions here."""
     app = Flask(__name__, static_folder=None)
-    app.config.update(DATABASE_URL=os.getenv("DATABASE_URL"), DATABASE="instance/feedback.sqlite",
+    app.config.update(RICH_TEXT_ENABLED=False, DATABASE_URL=os.getenv("DATABASE_URL"), DATABASE="instance/feedback.sqlite",
                       STORAGE_BACKEND=sqlite_storage, FEEDBACK_API_URL=None,
                       FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"), MAX_CONTENT_LENGTH=256 * 1024)
     if config:
@@ -111,13 +127,10 @@ def create_app(config=None):
     @app.route("/api/resumes", methods=["GET", "POST"])
     def resumes():
         if request.method == "POST":
-            fields = json_fields("content", "target_field", "feedback_request")
-            if submission_error(*fields):
-                abort(400)
+            fields = resume_fields()
             if resumes_allowed(g.user["id"]) == 0:
                 abort(403)
-            content, field, feedback = fields
-            return jsonify(database.create_resume(g.user["id"], redact(content), field, redact(feedback))), 201
+            return jsonify(database.create_resume(g.user["id"], *fields)), 201
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -141,11 +154,7 @@ def create_app(config=None):
         require_owner(record["user_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_resume(resume_id)}
-        fields = json_fields("content", "target_field", "feedback_request")
-        if submission_error(*fields):
-            abort(400)
-        content, field, feedback = fields
-        return {"changed": database.update_resume(resume_id, redact(content), field, redact(feedback))}
+        return {"changed": database.update_resume(resume_id, *resume_fields())}
 
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):

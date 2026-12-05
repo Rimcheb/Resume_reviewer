@@ -256,6 +256,11 @@ button:disabled {
     background: var(--color-tint);
 }
 
+.resume-review .rich-resume { white-space: normal; }
+.rich-resume .ql-size-small { font-size: .75em; }
+.rich-resume .ql-size-large { font-size: 1.5em; }
+.rich-resume .ql-size-huge { font-size: 2.5em; }
+
 [role="alert"], .message-error {
     color: var(--color-error);
     background: var(--color-surface);

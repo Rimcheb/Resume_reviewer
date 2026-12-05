@@ -18,13 +18,17 @@
         <div class="feedback-request">{{ resume.feedback_request }}</div>
         {% endif %}
         <h2 id="resume-heading">Resume</h2>
-        <!-- Jinja escapes user text; CSS preserves line breaks. -->
-        {% set resume_lines = resume.content.splitlines() or [""] %}
+        {% if resume.content_format == "html" %}
+        <!-- The filter escapes plain text and sanitizes formatted content. -->
+        <div class="resume-text{% if resume.content_format == 'html' %} rich-resume{% endif %}">{{ resume.content|resume_content(resume.content_format) }}</div>
+        <details><summary>Numbered text for feedback</summary>
+        {% endif %}
         <ol class="resume-text resume-lines">
             {% for line in resume_lines %}
             <li id="line-{{ loop.index }}">{{ line }}</li>
             {% endfor %}
         </ol>
+        {% if resume.content_format == "html" %}</details>{% endif %}
         {% if g.user.id == resume.user_id %}
         <p><a href="{{ url_for('resumes.edit', resume_id=resume.id) }}">Edit resume</a></p>
         <p><a class="button-danger" href="{{ url_for('resumes.confirm_delete', resume_id=resume.id) }}">Delete résumé</a></p>

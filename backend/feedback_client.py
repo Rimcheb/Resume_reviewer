@@ -51,9 +51,9 @@ class FeedbackClient:
         except FeedbackUnavailable:
             return False
 
-    def create_resume(self, user_id, content, target_field, feedback_request):
+    def create_resume(self, user_id, content, target_field, feedback_request, content_format="plain"):
         return self.request("POST", "/api/resumes", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request))
+            content=content, target_field=target_field, feedback_request=feedback_request, content_format=content_format))
 
     def get_resume_by_id(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
@@ -63,9 +63,9 @@ class FeedbackClient:
                                field=target_field, limit=limit, offset=offset, preferred=int(bool(preferred_fields))))
         return self.request("GET", "/api/resumes?" + query)
 
-    def update_resume(self, resume_id, content, target_field, feedback_request):
+    def update_resume(self, resume_id, content, target_field, feedback_request, content_format="plain"):
         return self.request("PATCH", f"/api/resumes/{resume_id}", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request))["changed"]
+            content=content, target_field=target_field, feedback_request=feedback_request, content_format=content_format))["changed"]
 
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]

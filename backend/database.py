@@ -34,10 +34,10 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request):
+def create_resume(user_id, content, target_field, feedback_request, content_format="plain"):
     """Save validated submission fields and return a plain resume record."""
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request
+        user_id, content, target_field, feedback_request, content_format
     )
 
 
@@ -70,9 +70,9 @@ def get_comment_by_id(comment_id):
     return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
-def update_resume(resume_id, content, target_field, feedback_request):
+def update_resume(resume_id, content, target_field, feedback_request, content_format="plain"):
     """Update validated fields after an ownership check; return False if missing."""
-    return current_app.extensions["feedback"].update_resume(resume_id, content, target_field, feedback_request)
+    return current_app.extensions["feedback"].update_resume(resume_id, content, target_field, feedback_request, content_format)
 
 
 def start_review(resume_id, reviewer_id, now):
