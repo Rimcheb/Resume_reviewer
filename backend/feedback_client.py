@@ -58,9 +58,9 @@ class FeedbackClient:
     def get_resume_by_id(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
 
-    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0):
+    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
         query = urlencode(dict(mine="1" if user_id is not None else "0",
-                               field=target_field, limit=limit, offset=offset))
+                               field=target_field, limit=limit, offset=offset, preferred=int(bool(preferred_fields))))
         return self.request("GET", "/api/resumes?" + query)
 
     def update_resume(self, resume_id, content, target_field, feedback_request):
@@ -70,9 +70,12 @@ class FeedbackClient:
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
-    def create_comment(self, resume_id, author_id, content, review_seconds=None):
+    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
         # The service reads its own review timer when it saves the comment.
-        return self.request("POST", f"/api/resumes/{resume_id}/comments", {"content": content})
+        fields = {"content": content}
+        if line_number is not None:
+            fields.update(line_number=line_number, line_text=line_text)
+        return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
 
     def list_comments(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}/comments")

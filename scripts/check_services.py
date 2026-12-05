@@ -67,7 +67,7 @@ def main():
         minimum = int(re.search(r'id="review-timer"[^>]*data-min="(\d+)"', review_page)[1])
         print(f'Waiting {minimum} seconds for the review timer.', flush=True)
         time.sleep(minimum + 1)
-        assert comment in peer.post(path, path + '/comments', clarity=comment, formatting='Use clear headings.',
+        assert comment in peer.post(path, path + '/comments', line='1', clarity=comment, formatting='Use clear headings.',
                                     role_fit='Name the role.', top_changes='Lead with a project.')[1]
         body = owner.get(path)
         rating_path = re.search(r'action="(/comments/\d+/rating)"', body)[1]

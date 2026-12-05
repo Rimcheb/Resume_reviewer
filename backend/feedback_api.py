@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import MIN_REVIEW_SECONDS, comment_error, review_sections, review_seconds
+from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
@@ -127,9 +127,11 @@ def create_app(config=None):
         mine = request.args.get("mine", "0")
         if not 1 <= limit <= PAGE_SIZE + 1 or not 0 <= offset < MAX_PAGE * PAGE_SIZE:
             abort(400)
-        if (field and field not in FIELDS) or mine not in ("0", "1"):
+        preferred = request.args.get("preferred", "0")
+        if (field and field not in FIELDS) or mine not in ("0", "1") or preferred not in ("0", "1"):
             abort(400)
-        return jsonify(database.list_resumes(g.user["id"] if mine == "1" else None, field, limit, offset))
+        fields = g.user["review_fields"] if preferred == "1" else ()
+        return jsonify(database.list_resumes(g.user["id"] if mine == "1" else None, field, limit, offset, fields))
 
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
@@ -150,15 +152,23 @@ def create_app(config=None):
         resume = existing_resume(resume_id)
         if request.method == "GET":
             return jsonify(database.list_comments(resume_id))
-        content, = json_fields("content")
-        if comment_error(content):
+        data = request.get_json()
+        number, quote = None, None
+        if isinstance(data, dict) and set(data) == {"content", "line_number", "line_text"}:
+            content, number, quote = data["content"], data["line_number"], data["line_text"]
+            lines = resume_lines(resume)
+            if type(number) is not int or not 1 <= number <= len(lines) or quote != lines[number - 1]:
+                abort(400)
+        else:
+            content, = json_fields("content")
+        if not isinstance(content, str) or comment_error(content):
             abort(400)
         spent = None
         if resume["user_id"] != g.user["id"]:
             spent = review_seconds(resume_id)
-            if review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+            if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent)), 201
+        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

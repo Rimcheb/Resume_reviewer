@@ -38,10 +38,10 @@ $env:SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"; $env
 .venv\Scripts\python.exe -m flask --app app run --port 5001
 ```
 
-Then open **http://127.0.0.1:5001** and register an account.
+Then open **http://127.0.0.1:5001/register** and register an account.
 
-- `init-db` is only needed the first time. It creates `instance/resume_reviewer.sqlite` and refuses to touch a database that already exists.
-- In a new terminal, activate `.venv` (macOS/Linux) and set `SECRET_KEY` again before running the app.
+- `init-db` is only needed the first time. It creates `instance/resume_reviewer.sqlite` and refuses to reinitialize a database that already has tables.
+- In a new terminal, set `SECRET_KEY` and `COOKIE_SECURE=false` again. On macOS/Linux, activate `.venv`. On Windows, use `.venv\Scripts\python.exe -m flask` for Flask commands.
 - `COOKIE_SECURE=false` is for local `http://` only. Keep the default (secure cookies) on a real HTTPS host.
 - See [.env.example](.env.example) for all settings, including `DATABASE_PATH`.
 
@@ -95,6 +95,7 @@ Run these from the project folder with the same environment as the app.
   flask --app app upgrade-db --backup before-upgrade.sqlite
   ```
 - Restore steps and more details: [docs/DATABASE_SETUP.md](docs/DATABASE_SETUP.md).
+- For Vercel deployment, see [VERCEL.md](VERCEL.md).
 
 ## Contributing
 

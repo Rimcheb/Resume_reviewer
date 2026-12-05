@@ -13,6 +13,8 @@ from backend.comments import (
     DEEP_REVIEW_SECONDS,
     SECTION_LIMIT,
     SECTIONS,
+    line_count,
+    resume_version,
     review_sections,
     review_started,
     timer_context,
@@ -145,6 +147,7 @@ def detail(resume_id):
     return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
                            comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+                           line_count=line_count(resume), version=resume_version(resume),
                            deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
 
 
@@ -222,13 +225,18 @@ def resume_list(user_id=None):
             abort(400)
     # Storage normalizes known legacy labels before filtering and pagination.
     # One extra row tells us whether a next page exists without counting all rows.
-    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
+    # Soft match: on the community feed, resumes in the member's review fields come first.
+    preferred = g.user["review_fields"] if user_id is None and not target_field else []
+    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
+                                    preferred)
     if page > 1 and not records:
         abort(404)
+    for record in records:  # the card label uses the same category as the ordering
+        record["in_your_fields"] = normalize_field(record["target_field"] or "") in preferred
     return render_template(
         "resume_list.html", resumes=records[:PAGE_SIZE], has_next=len(records) > PAGE_SIZE,
         page=page, target_field=target_field, is_mine=user_id is not None,
-        endpoint=request.endpoint, fields=FIELDS,
+        endpoint=request.endpoint, fields=FIELDS, preferred=preferred,
     )
 
 

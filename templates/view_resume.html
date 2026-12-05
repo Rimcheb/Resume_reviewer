@@ -19,7 +19,12 @@
         {% endif %}
         <h2 id="resume-heading">Resume</h2>
         <!-- Jinja escapes user text; CSS preserves line breaks. -->
-        <div class="resume-text">{{ resume.content }}</div>
+        {% set resume_lines = resume.content.splitlines() or [""] %}
+        <ol class="resume-text resume-lines">
+            {% for line in resume_lines %}
+            <li id="line-{{ loop.index }}">{{ line }}</li>
+            {% endfor %}
+        </ol>
         {% if g.user.id == resume.user_id %}
         <p><a href="{{ url_for('resumes.edit', resume_id=resume.id) }}">Edit resume</a></p>
         <p><a class="button-danger" href="{{ url_for('resumes.confirm_delete', resume_id=resume.id) }}">Delete résumé</a></p>
@@ -35,7 +40,15 @@
             <li>
                 <article class="comment" id="comment-{{ comment.id }}">
                     <p class="comment-author"><a href="{{ url_for('ratings.reviewer', user_id=comment.author_id) }}">{{ comment.author_display_name }}</a> <span class="note">(reviewer #{{ comment.author_id }})</span>{% if comment.author_id == resume.user_id %} <span class="owner-badge">Owner</span>{% endif %}
-                        — <time title="{{ comment.created_at }} UTC">{{ comment.created_at | readable_date }}</time></p>
+                        — <time title="{{ comment.created_at }} UTC">{{ comment.created_at | readable_date }}</time>
+                        {% if comment.line_number %}·
+                        {% if comment.line_text is none %}
+                        <span class="note">Originally on line {{ comment.line_number }}</span>
+                        {% elif 1 <= comment.line_number <= resume_lines|length and resume_lines[comment.line_number - 1] == comment.line_text %}
+                        <a href="#line-{{ comment.line_number }}">On line {{ comment.line_number }}</a>
+                        {% else %}
+                        <span class="note">Was about line {{ comment.line_number }}, which has changed since: “{{ comment.line_text }}”</span>
+                        {% endif %}{% endif %}</p>
                     {% if comment.review_seconds and comment.review_seconds >= deep_review %}
                     <p class="badge">Deep review ({{ deep_review // 60 }}+ minutes)</p>
                     {% endif %}
@@ -104,6 +117,7 @@
         <h3 id="write-comment-heading">Add a follow-up</h3>
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% with line_required=False %}{% include "line_field.html" %}{% endwith %}
             <label for="comment">Your follow-up</label>
             <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
             <textarea id="comment" name="comment" rows="6" maxlength="{{ comment_limit }}" required
@@ -116,6 +130,7 @@
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
+            {% with line_required=True %}{% include "line_field.html" %}{% endwith %}
             {% include "review_sections.html" %}
             <p class="note">All authenticated members can read reviews.</p>
             {% include "review_timer.html" %}

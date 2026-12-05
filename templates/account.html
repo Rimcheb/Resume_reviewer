@@ -22,6 +22,11 @@
 {% else %}
 <p><a class="action" href="{{ url_for('resumes.feed') }}">Review a resume</a> to post another one.</p>
 {% endif %}
+<form class="card editor after-card" method="post" action="{{ url_for('auth.review_fields') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% include "field_checkboxes.html" %}
+    <button type="submit">Save fields</button>
+</form>
 <form class="after-card" method="post" action="{{ url_for('auth.logout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit">Log out</button>

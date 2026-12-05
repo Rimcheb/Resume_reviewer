@@ -70,12 +70,15 @@ class FeedbackAPITests(unittest.TestCase):
         sections = dict(clarity='Explain the outcome.', formatting='Use headings.', role_fit='Name the role.', top_changes='Show a project.')
         content, error = review_content(sections)
         self.assertIsNone(error)
-        self.assertEqual(self.call('POST', path + '/comments', {'content': content}, self.peer).status_code, 400)
+        review = {'content': content, 'line_number': 1, 'line_text': resume['content']}
+        self.assertEqual(self.call('POST', path + '/comments', review, self.peer).status_code, 400)
         with self.app.app_context():
             database.start_review(resume['id'], self.peer['id'], int(time.time()) - 325)
-        result = self.call('POST', path + '/comments', {'content': content}, self.peer)
+        self.assertEqual(self.call('POST', path + '/comments', {**review, 'line_text': 'Old line'}, self.peer).status_code, 400)
+        result = self.call('POST', path + '/comments', review, self.peer)
         self.assertEqual(result.status_code, 201)
         comment = result.json
+        self.assertEqual((comment["line_number"], comment["line_text"]), (1, resume["content"]))
         cp = f'/api/comments/{comment["id"]}'
         self.assertEqual(self.call('PATCH', cp, {'content': 'Changed by owner'}).status_code, 403)
         self.assertEqual(self.call('DELETE', cp).status_code, 403)

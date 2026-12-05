@@ -2,7 +2,14 @@
 {% block title %}{{ "My Resumes" if is_mine else "Browse Resumes" }} | Resume Reviewer{% endblock %}
 {% block content %}
 <header class="page-heading"><div><h1>{{ "My Resumes" if is_mine else "Browse Resumes" }}</h1>
-<p>{{ "Manage your résumés and check feedback. Newest submissions appear first." if is_mine else "Newest submissions appear first. Choose a request in a field you can help with." }}</p></div></header>
+{% if preferred %}
+<p>Resumes in your fields ({{ preferred|join(", ") }}) appear first, newest first. Others follow.
+    <a href="{{ url_for('auth.account') }}">Change your fields</a></p>
+{% else %}
+<p>{{ "Manage your résumés and check feedback. Newest submissions appear first." if is_mine else "Newest submissions appear first. Choose a request in a field you can help with." }}
+    {% if not is_mine and not g.user.review_fields %}<a href="{{ url_for('auth.account') }}">Pick the fields you can review</a> to see those first.{% endif %}</p>
+{% endif %}
+</div></header>
 <form class="card editor filter-form" method="get" action="{{ url_for(endpoint) }}">
     <label for="field">Filter by target field</label>
     <select id="field" name="field">
@@ -19,6 +26,7 @@
 <article class="card resume-summary">
     <h3><a href="{{ url_for('resumes.detail', resume_id=resume.id, return_to=url_for(endpoint, page=page, field=target_field)) }}">{{ resume.target_field or "Resume" }} #{{ resume.id }}</a></h3>
     {% if resume.user_id == g.user.id %}<span class="badge">Your résumé</span>{% endif %}
+    {% if preferred %}<span class="badge">{{ "In your fields" if resume.in_your_fields else "Outside your fields" }}</span>{% endif %}
     <p class="note">Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
     <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>
     {% if resume.feedback_request %}
