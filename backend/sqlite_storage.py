@@ -193,14 +193,16 @@ def comment_data(comment):
         "pushes_exaggeration": comment.pushes_exaggeration,
         "applied": comment.applied,
         "review_seconds": comment.review_seconds,
+        "line_number": comment.line_number,
+        "line_text": comment.line_text,
     }
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None):
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
     """Save a comment atomically; foreign keys require an existing resume and author."""
     db = get_db()
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
-                      review_seconds=review_seconds)
+                      review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
         db.add(comment)
         db.flush()

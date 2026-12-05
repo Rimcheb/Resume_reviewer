@@ -41,10 +41,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0):
     return current_app.extensions["storage"].list_resumes(user_id, target_field, limit, offset)
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None):
-    """Save validated comment text and return a plain comment record."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
+    """Save validated comment text, with review time and the resume line it is about."""
     return current_app.extensions["storage"].create_comment(
-        resume_id, author_id, content, review_seconds
+        resume_id, author_id, content, review_seconds, line_number, line_text
     )
 
 

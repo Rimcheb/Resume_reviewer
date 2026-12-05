@@ -1,5 +1,6 @@
 """Validate and save feedback from authenticated members."""
 
+import hashlib
 import math
 import time
 
@@ -51,6 +52,37 @@ def comment_error(content):
     return None
 
 
+def resume_lines(resume):
+    """The lines shown, matching the numbered list on the resume page."""
+    return resume["content"].splitlines() or [""]
+
+
+def line_count(resume):
+    return len(resume_lines(resume))
+
+
+def resume_version(resume):
+    """Short fingerprint of the resume text, so a form opened before an edit is noticed."""
+    return hashlib.sha256(resume["content"].encode()).hexdigest()[:16]
+
+
+def line_error(value, resume, required):
+    """Parse the line number; return (number or None, error message or None)."""
+    if not value.strip():
+        return None, ("Choose the resume line your review is about." if required else None)
+    count = line_count(resume)
+    try:
+        number = int(value)
+    except ValueError:  # isdigit() accepts characters such as "²" that int() rejects
+        number = 0
+    if not 1 <= number <= count:
+        return None, f"Choose a line number from 1 to {count}."
+    if request.form.get("version", resume_version(resume)) != resume_version(resume):
+        return None, ("The resume changed while you were reviewing. Check that line "
+                      f"{number} is still the one you mean, then post again.")
+    return number, None
+
+
 HEADINGS = tuple(f"{label}:" for _, label, _ in SECTIONS)
 
 
@@ -94,15 +126,18 @@ def create(resume_id):
         abort(404)
     is_owner = resume["user_id"] == g.user["id"]
     spent = None
-    if is_owner:  # owner follow-ups are not timed
+    line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
+    if is_owner:  # owner follow-ups are not timed, and the line is optional
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
         spent = review_seconds(resume_id)
         content, error = review_content(request.form)
-        if error is None and spent is None:
+    error = error or line_problem
+    if error is None and not is_owner:
+        if spent is None:
             error = "Open the resume page and read it before posting a review."
-        elif error is None and spent < MIN_REVIEW_SECONDS:
+        elif spent < MIN_REVIEW_SECONDS:
             minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
@@ -112,8 +147,12 @@ def create(resume_id):
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
                                sections=None if is_owner else SECTIONS,
                                section_limit=SECTION_LIMIT, values=request.form,
+                               line=request.form.get("line", ""), line_count=line_count(resume),
+                               line_required=not is_owner, version=resume_version(resume),
                                **timer_context(spent)), 400
-    comment = database.create_comment(resume_id, g.user["id"], content, spent)
+    line_text = resume_lines(resume)[line_number - 1] if line_number else None
+    comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
+                                      line_number=line_number, line_text=line_text)
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 
