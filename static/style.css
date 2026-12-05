@@ -472,3 +472,17 @@ button.button-danger:active {
         grid-column: 1 / -1;
     }
 }
+
+/* #142: "Upload a file" / "Paste text" pills; only the chosen section shows.
+   ponytail: needs :has() (all current browsers); older ones show both sections. */
+.input-mode { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: none; }
+.input-mode legend { width: 100%; margin-bottom: var(--space-2); padding: 0; font-weight: 750; }
+.input-mode label { display: inline-flex; align-items: center; min-height: 44px; padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-pill, 999px); background: var(--color-tint, #e8f1fe); color: var(--color-primary);
+    font-weight: 700; cursor: pointer; }
+.input-mode input { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; opacity: 0; }  /* still focusable and read out */
+.input-mode label:has(input:checked) { background: var(--color-primary); color: #fff; }
+.input-mode label:has(input:focus-visible) { outline: 2px solid var(--color-focus-border); outline-offset: 2px; }
+.upload-mode, .paste-mode { display: contents; }  /* keep the form's spacing between fields */
+form:has(#mode-paste:checked) .upload-mode,
+form:has(#mode-upload:checked) .paste-mode { display: none; }

@@ -22,3 +22,16 @@ fileInput.form.addEventListener("submit", (event) => {
         event.preventDefault();
     }
 });
+
+const uploadMode = document.getElementById("mode-upload");
+const pasteMode = document.getElementById("mode-paste");
+
+function syncInputMode() {
+    fileInput.disabled = pasteMode.checked;
+    tooBig.hidden = true;
+}
+
+uploadMode.addEventListener("change", syncInputMode);
+pasteMode.addEventListener("change", syncInputMode);
+window.addEventListener("pageshow", syncInputMode);
+syncInputMode();

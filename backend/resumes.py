@@ -64,6 +64,12 @@ def submission_error(content, target_field, feedback_request):
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
 
 
+def wants_upload(upload):
+    """Use the selected mode; older forms indicate an upload by supplying a file."""
+    mode = request.form.get("input_mode")
+    return mode == "upload" or (mode is None and upload is not None and bool(upload.filename))
+
+
 def resumes_allowed(user_id):
     """How many more resumes this member may post: 1 free, then 1 per review given.
 
@@ -79,13 +85,13 @@ NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets 
                "more of your own. Use Browse resumes above to find one.")
 
 
-def submission_form(content="", target_field="", feedback_request="", error=None, resume=None):
+def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, input_mode=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
-        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG,
+        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
     )
 
 
@@ -105,7 +111,7 @@ def create():
     if resumes_allowed(g.user["id"]) == 0:
         return render_template("error.html", message=NEED_REVIEW), 403
     upload = request.files.get("resume_file")
-    if upload is not None and upload.filename:
+    if wants_upload(upload):
         return review_upload(upload)
     content = request.form.get("resume", "")
     target_field = normalize_field(request.form.get("target_field", "")) or ""
@@ -152,7 +158,7 @@ def edit(resume_id):
     require_owner(resume["user_id"])
     if request.method == "POST":
         upload = request.files.get("resume_file")
-        if upload is not None and upload.filename:
+        if wants_upload(upload):
             return review_upload(upload, resume)
         content = request.form.get("resume", "")
         target_field = normalize_field(request.form.get("target_field", "")) or ""
@@ -262,7 +268,7 @@ def review_upload(upload, resume=None):
     target = request.form.get("target_field", "")
     feedback = request.form.get("feedback_request", "")
     if upload is None or not upload.filename:
-        return submission_form(pasted, target, feedback, "Choose a PDF or DOCX file to import.", resume), 400
+        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume), 400
     try:
         content = extract_upload(upload)
     except UploadError as error:
@@ -276,7 +282,7 @@ def review_upload(upload, resume=None):
         return submission_form(pasted, target, feedback,
             "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume), 400
     flash("File imported. Review the extracted text below, remove private details, and submit when ready. Nothing has been saved yet.")
-    return submission_form(content, target, feedback, resume=resume)
+    return submission_form(content, target, feedback, resume=resume, input_mode="paste")
 
 
 def list_return_context():
