@@ -46,3 +46,5 @@ loaded configuration file. Production must supply a stable secret through the ho
 environment and use secure cookies over HTTPS. See the database guide for
 [initial setup](docs/DATABASE_SETUP.md) and [backup and restore](docs/DATABASE_SETUP.md#backup-and-restore).
 Account routes are /register, /login and /account.
+
+For Docker Compose setup, backup and restore, see [DOCKER.md](DOCKER.md).

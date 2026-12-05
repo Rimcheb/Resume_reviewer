@@ -1,18 +1,26 @@
-"""Implement storage operations using SQLite and SQLAlchemy."""
+"""Implement storage operations using SQLite or Postgres with SQLAlchemy."""
 from pathlib import Path
+from datetime import datetime, timezone
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
 from sqlalchemy import case, create_engine, event, inspect, select, func, delete, update
-from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.engine import URL
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
-from backend.fields import normalize_field
+from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ReviewCredit, ReviewStart, User
-from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command
-from sqlalchemy.dialects.sqlite import insert
+from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command, upgrade_postgres_command
+
+
+def insert(model):
+    """Use the upsert supported by the current database."""
+    if get_db().get_bind().dialect.name == "postgresql":
+        return postgres_insert(model)
+    return sqlite_insert(model)
 
 
 def configure_connection(connection, connection_record):
@@ -45,13 +53,15 @@ def close_db(error=None):
 
 def init_db():
     """Create the model tables atomically, only when no tables exist."""
-    Path(current_app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     engine = current_app.extensions["database_engine"]
+    if engine.dialect.name == "sqlite":
+        Path(current_app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     with engine.begin() as connection:
         if inspect(connection).get_table_names():
             raise click.ClickException("Database already has tables. Nothing was changed.")
         Base.metadata.create_all(connection)
-        connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if engine.dialect.name == "sqlite":
+            connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 @click.command("init-db")
@@ -63,16 +73,25 @@ def init_db_command():
 
 
 def init_app(app):
-    """Configure SQLite connections and register cleanup and setup."""
-    url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
-    engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
-    event.listen(engine, "connect", configure_connection)
-    event.listen(engine, "begin", begin_transaction)
+    """Use Postgres when configured, otherwise keep the local SQLite setup."""
+    if app.config["DATABASE_URL"]:
+        url = make_url(app.config["DATABASE_URL"])
+        if url.get_backend_name() not in {"postgres", "postgresql"}:
+            raise RuntimeError("DATABASE_URL must point to Postgres.")
+        app.cli.add_command(upgrade_postgres_command)
+        url = url.set(drivername="postgresql+psycopg")
+        engine = create_engine(url, poolclass=NullPool, hide_parameters=True,
+                               connect_args={"prepare_threshold": None})
+    else:
+        url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
+        engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+        event.listen(engine, "connect", configure_connection)
+        event.listen(engine, "begin", begin_transaction)
+        app.cli.add_command(upgrade_db_command)
+        app.cli.add_command(backup_db_command)
     app.extensions["database_engine"] = engine
     app.teardown_appcontext(close_db)
     app.cli.add_command(init_db_command)
-    app.cli.add_command(upgrade_db_command)
-    app.cli.add_command(backup_db_command)
 
 
 def user_data(user):
@@ -125,10 +144,18 @@ def update_review_fields(user_id, review_fields):
     user.review_fields = "\n".join(review_fields)
     try:
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return True
+
+
+def utc_timestamp(value):
+    """Normalize offset-aware database timestamps before the UI labels them UTC."""
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return value  # SQLite CURRENT_TIMESTAMP already stores UTC.
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def resume_data(resume, has_peer_feedback=False):
@@ -139,7 +166,7 @@ def resume_data(resume, has_peer_feedback=False):
         "id": resume.id,
         "user_id": resume.user_id,
         "content": resume.content,
-        "created_at": resume.created_at,
+        "created_at": utc_timestamp(resume.created_at),
         "target_field": resume.target_field,
         "feedback_request": resume.feedback_request,
         "has_peer_feedback": has_peer_feedback,
@@ -185,16 +212,18 @@ def get_resume_by_id(resume_id):
 def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
     """Filter, order, and limit rows in SQL; resumes in preferred_fields come first."""
     query = resume_query()
+    field = (postgres_field(Resume.target_field) if get_db().get_bind().dialect.name == "postgresql"
+             else func.canonical_field(Resume.target_field))
     if user_id is not None:
         query = query.where(Resume.user_id == user_id)
     if target_field:
         category = normalize_field(target_field)
         if category is None:
             return []
-        query = query.where(func.canonical_field(Resume.target_field) == category)
+        query = query.where(field == category)
     order = [Resume.created_at.desc(), Resume.id.desc()]
     if preferred_fields:  # same alias-aware category as the filter, so "SWE" counts as Software engineering
-        order.insert(0, case((func.canonical_field(Resume.target_field).in_(preferred_fields), 0), else_=1))
+        order.insert(0, case((field.in_(preferred_fields), 0), else_=1))
     query = query.order_by(*order)
     rows = get_db().execute(query.limit(limit).offset(offset)).all()
     records = []
@@ -209,7 +238,7 @@ def comment_data(comment):
         return None
     return {
         "id": comment.id, "resume_id": comment.resume_id, "author_id": comment.author_id,
-        "content": comment.content, "created_at": comment.created_at,
+        "content": comment.content, "created_at": utc_timestamp(comment.created_at),
         "pushes_exaggeration": comment.pushes_exaggeration,
         "applied": comment.applied,
         "review_seconds": comment.review_seconds,
@@ -494,11 +523,13 @@ def review_balance(user_id):
 
 def is_ready():
     """Check the database file, schema version and mapped columns without writing."""
-    if not Path(current_app.config["DATABASE"]).is_file():
+    engine = current_app.extensions["database_engine"]
+    sqlite = engine.dialect.name == "sqlite"
+    if sqlite and not Path(current_app.config["DATABASE"]).is_file():
         return False
     try:
-        with current_app.extensions["database_engine"].connect() as connection:
-            if connection.exec_driver_sql("PRAGMA user_version").scalar() != SCHEMA_VERSION:
+        with engine.connect() as connection:
+            if sqlite and connection.exec_driver_sql("PRAGMA user_version").scalar() != SCHEMA_VERSION:
                 return False
             for table in Base.metadata.sorted_tables:
                 connection.execute(select(table).limit(0))
