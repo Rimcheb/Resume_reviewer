@@ -129,7 +129,18 @@ def create(resume_id):
         abort(404)
     is_owner = resume["user_id"] == g.user["id"]
     spent = None
-    line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
+    raw_revision = request.form.get("revision_id", "")
+    revision_id = None
+    reviewed = resume
+    if raw_revision:
+        try:
+            revision_id = int(raw_revision)
+        except ValueError:
+            abort(400)
+        reviewed = database.get_revision(resume_id, revision_id)
+        if reviewed is None:
+            abort(400)
+    line_number, line_problem = line_error(request.form.get("line", ""), reviewed, required=not is_owner)
     if is_owner:  # owner follow-ups are not timed, and the line is optional
         content = request.form.get("comment", "")
         error = comment_error(content)
@@ -150,12 +161,13 @@ def create(resume_id):
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
                                sections=None if is_owner else SECTIONS,
                                section_limit=SECTION_LIMIT, values=request.form,
-                               line=request.form.get("line", ""), line_count=line_count(resume),
-                               line_required=not is_owner, version=resume_version(resume),
+                               revision_id=revision_id or "",
+                               line=request.form.get("line", ""), line_count=line_count(reviewed),
+                               line_required=not is_owner, version=resume_version(reviewed),
                                **timer_context(spent)), 400
-    line_text = resume_lines(resume)[line_number - 1] if line_number else None
+    line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
     comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
-                                      line_number=line_number, line_text=line_text)
+                                      line_number=line_number, line_text=line_text, revision_id=revision_id)
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 

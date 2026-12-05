@@ -38,7 +38,7 @@
     <div class="card feedback">
     <section class="editor" aria-labelledby="comments-heading">
         <h2 id="comments-heading">Discussion</h2>
-        <p>Comments are shown with the current resume and may refer to an earlier version.</p>
+        <p>When the reviewed version is known, you can open it from the comment.</p>
         <ul class="comment-list" role="list">
             {% for comment in comments %}
             <li>
@@ -53,6 +53,14 @@
                         {% else %}
                         <span class="note">Was about line {{ comment.line_number }}, which has changed since: “{{ comment.line_text }}”</span>
                         {% endif %}{% endif %}</p>
+                    {% if comment.revision_id %}
+                    <p>
+                        {% if current_revision and comment.revision_id != current_revision.id %}This feedback refers to an earlier version. {% endif %}
+                        <a href="{{ url_for('resumes.revision', resume_id=resume.id, revision_id=comment.revision_id) }}">View reviewed version</a>
+                    </p>
+                    {% else %}
+                    <p>Reviewed version unknown.</p>
+                    {% endif %}
                     {% if comment.review_seconds and comment.review_seconds >= deep_review %}
                     <p class="badge">Deep review ({{ deep_review // 60 }}+ minutes)</p>
                     {% endif %}
@@ -132,6 +140,9 @@
         <h3 id="write-comment-heading">Add a follow-up</h3>
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_revision %}
+            <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
+            {% endif %}
             {% with line_required=False %}{% include "line_field.html" %}{% endwith %}
             <label for="comment">Your follow-up</label>
             <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
@@ -144,6 +155,9 @@
         <h3 id="write-comment-heading">Write a review</h3>
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_revision %}
+            <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
+            {% endif %}
             <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
             {% with line_required=True %}{% include "line_field.html" %}{% endwith %}
             {% include "review_sections.html" %}

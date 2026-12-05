@@ -256,7 +256,7 @@ button:disabled {
     background: var(--color-tint);
 }
 
-.resume-review .rich-resume { white-space: normal; }
+.resume-text.rich-resume { white-space: normal; }
 .rich-resume .ql-size-small { font-size: .75em; }
 .rich-resume .ql-size-large { font-size: 1.5em; }
 .rich-resume .ql-size-huge { font-size: 2.5em; }

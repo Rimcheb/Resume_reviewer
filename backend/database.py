@@ -53,10 +53,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None):
     """Save validated comment text, with review time and the resume line it is about."""
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text
+        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id
     )
 
 
@@ -150,3 +150,13 @@ def is_ready():
 def update_display_name(user_id, display_name):
     """Update the authenticated account’s public name."""
     return current_app.extensions["storage"].update_display_name(user_id, display_name)
+
+
+def get_current_revision(resume_id):
+    """Return the most recent snapshot after checking résumé access."""
+    return current_app.extensions["storage"].get_current_revision(resume_id)
+
+
+def get_revision(resume_id, revision_id):
+    """Return a historical snapshot scoped to the specified résumé."""
+    return current_app.extensions["storage"].get_revision(resume_id, revision_id)

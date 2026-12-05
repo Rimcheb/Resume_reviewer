@@ -142,6 +142,8 @@ def detail(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    # Read the snapshot with the displayed text before the review timer commits.
+    current_revision = database.get_current_revision(resume_id)
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
@@ -154,6 +156,7 @@ def detail(resume_id):
             reviews.append({"comment": comment, "parts": parts})
     return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
+                           current_revision=current_revision,
                            comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
                            resume_lines=resume_lines(resume), line_count=line_count(resume), version=resume_version(resume),
                            deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
@@ -344,3 +347,16 @@ def submitted_content(content, content_format):
         # A marker can be longer than a short email, so check the stored length too.
         content = prepare_content(content, content_format)
     return content, content_format
+
+
+@bp.get("/resumes/<int:resume_id>/revisions/<int:revision_id>")
+@login_required
+def revision(resume_id, revision_id):
+    """Apply current résumé access rules before showing immutable history."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    record = database.get_revision(resume_id, revision_id)
+    if record is None:
+        abort(404)
+    return render_template("resume_revision.html", resume=resume, revision=record)

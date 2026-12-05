@@ -10,9 +10,9 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateColumn
 
-from backend.models import Base
+from backend.models import Base, Comment
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def backup_database(connection, backup_path):
@@ -62,10 +62,12 @@ def add_missing_schema(connection, tables, columns, indexes):
     """Apply additive model changes and preserve existing review credits."""
     # create_all cannot add columns to existing tables, so ALTER adds each one from
     # its model definition. A new NOT NULL column therefore needs a server_default.
+    Base.metadata.create_all(connection)  # create referenced tables before adding foreign keys
     for column in columns:
-        definition = CreateColumn(column).compile(dialect=connection.dialect)
+        definition = str(CreateColumn(column).compile(dialect=connection.dialect))
+        if column is Comment.__table__.c.revision_id:
+            definition += " REFERENCES resume_revisions(id)"
         connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
-    Base.metadata.create_all(connection)  # new tables, with their indexes
     if "review_credits" not in tables:  # existing peer reviews earn their credit
         connection.exec_driver_sql(
             "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
@@ -77,6 +79,13 @@ def add_missing_schema(connection, tables, columns, indexes):
         )
     for index in indexes:
         index.create(connection)
+    # Only the current version is known for older résumés.
+    connection.exec_driver_sql("""
+        INSERT INTO resume_revisions (resume_id, content, content_format, target_field, feedback_request)
+        SELECT r.id, r.content, r.content_format, r.target_field, r.feedback_request
+        FROM resumes AS r
+        WHERE NOT EXISTS (SELECT 1 FROM resume_revisions AS v WHERE v.resume_id = r.id)
+    """)
 
 
 @click.command("upgrade-postgres")
@@ -113,7 +122,6 @@ def upgrade_db(backup_path):
             return False
 
         backup_database(connection, backup_path)
-
         add_missing_schema(connection, tables, columns, indexes)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return True
