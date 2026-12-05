@@ -57,7 +57,7 @@ class UploadTests(unittest.TestCase):
             session['user_id'] = self.owner['id']
 
     def post(self, path='/resumes/import', data=None, filename='resume.docx', payload=None):
-        page = self.client.get('/resumes/new').get_data(as_text=True)
+        page = self.client.get('/account').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         values = {'csrf_token': token, 'target_field': 'Software engineering', 'feedback_request': 'Review projects', 'resume': 'Existing draft'}
         values.update(data or {})
@@ -89,6 +89,15 @@ class UploadTests(unittest.TestCase):
             record = database.list_resumes()[0]
             self.assertEqual(record['content'], 'Corrected extracted text')
             self.assertEqual(record['user_id'], self.owner['id'])
+
+    def test_new_import_obeys_posting_balance_and_owner_can_still_edit(self):
+        with self.app.app_context():
+            resume = database.create_resume(self.owner['id'], 'Original', 'Research', '')
+        self.assertEqual(self.post(payload=docx_bytes()).status_code, 403)
+        self.assertEqual(self.post('/resumes', payload=docx_bytes()).status_code, 403)
+        self.assertEqual(self.post(f'/resumes/{resume["id"]}/import', payload=docx_bytes()).status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(database.get_resume_by_id(resume['id'])['content'], 'Original')
 
     def test_file_on_submit_also_requires_review(self):
         result = self.post('/resumes', payload=docx_bytes())

@@ -296,6 +296,8 @@ def import_file(resume_id=None):
         if resume is None:
             abort(404)
         require_owner(resume["user_id"])
+    elif resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
     return review_upload(request.files.get("resume_file"), resume)
 
 
