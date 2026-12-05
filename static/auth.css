@@ -1,1 +1,3 @@
-/* Account form controls now use shared rules in style.css. */
+.narrow-page {
+    max-width: 30rem;
+}

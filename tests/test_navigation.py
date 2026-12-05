@@ -43,7 +43,7 @@ class NavigationTests(unittest.TestCase):
         listing = self.client.get('/my-resumes?field=Software').get_data(as_text=True)
         self.assertIn('Manage your résumés and check feedback', listing)
         self.assertIn('return_to=', listing)
-        self.assertIn('aria-current="page">My resumes', listing)
+        self.assertIn('aria-current="page">My Resumes', listing)
 
     def test_navbar_logout_is_csrf_protected_and_removes_access(self):
         page = self.client.get('/resumes').get_data(as_text=True)
