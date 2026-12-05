@@ -14,6 +14,16 @@ Initialization refuses existing tables. Run it once, outside the build. Subseque
 deployments reuse the database. The existing PythonAnywhere SQLite records stay
 on that host. For production, plan a tested data transfer before switching users.
 
+For an existing Postgres preview, take a database snapshot or a `pg_dump` backup
+and verify it can be restored to a separate database. With the preview's
+`DATABASE_URL` configured, run the following once before serving the updated code.
+
+    python -m flask --app app upgrade-postgres
+
+The command adds missing tables and columns in one transaction. On the first
+upgrade it counts existing résumé posts and gives credit for existing peer
+reviews. Running it again preserves balances and ratings.
+
 Open /ready, sign in with two test accounts, submit a sample resume, and comment
 from the second account. Push a change to the linked preview branch. Confirm Vercel
 deploys the new commit and both users can read the same discussion. After this Postgres support is reviewed and merged into main, select main as

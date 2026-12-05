@@ -70,7 +70,8 @@ class FeedbackClient:
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
-    def create_comment(self, resume_id, author_id, content):
+    def create_comment(self, resume_id, author_id, content, review_seconds=None):
+        # The service reads its own review timer when it saves the comment.
         return self.request("POST", f"/api/resumes/{resume_id}/comments", {"content": content})
 
     def list_comments(self, resume_id):
@@ -90,6 +91,12 @@ class FeedbackClient:
 
     def save_rating(self, comment_id, rater_id, helpful):
         self.request("PUT", f"/api/comments/{comment_id}/rating", {"helpful": helpful})
+
+    def save_specificity(self, comment_id, rater_id, specific):
+        return self.request("PUT", f"/api/comments/{comment_id}/specificity", {"specific": specific})["changed"]
+
+    def mark_applied(self, comment_id, applied):
+        return self.request("PUT", f"/api/comments/{comment_id}/applied", {"applied": applied})["changed"]
 
     def delete_rating(self, comment_id, rater_id):
         self.request("DELETE", f"/api/comments/{comment_id}/rating")

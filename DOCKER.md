@@ -53,6 +53,8 @@ Health checks make Compose wait for dependencies to be ready. See Docker's
 [startup documentation](https://docs.docker.com/compose/how-tos/startup-order/)
 and [networking documentation](https://docs.docker.com/compose/how-tos/networking/).
 
+A manual run of the GitHub CI workflow also exercises the two-account flow, recreates the containers, and opens the same discussion from a backup restored into a separate Compose project.
+
 ## Demonstrate that the services work together
 
 1. Register two fictional accounts. Submit a resume as one user, comment as the
@@ -82,6 +84,8 @@ python3 scripts/check_services.py verify --state /tmp/resume-services-test.json
 
 Use a new state filename for a new test run. Add `--url http://localhost:5002`
 to `verify` when checking the restored copy.
+
+For a volume from an earlier version, follow the backup and restore steps below first. On the restored volume, run `docker compose run --rm web python -m flask --app app upgrade-postgres` and verify the saved discussion before upgrading the original. The two-account check waits five minutes for the review timer.
 
 ## Back up and restore into another project
 

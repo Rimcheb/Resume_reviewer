@@ -1,10 +1,12 @@
 """Check that the internal API enforces its own validation and permissions."""
 
+import time
 import tempfile
 import unittest
 from pathlib import Path
 
 from backend import database
+from backend.comments import review_content
 from backend.feedback_api import create_app
 
 
@@ -65,7 +67,13 @@ class FeedbackAPITests(unittest.TestCase):
     def test_comments_ratings_names_and_deletion(self):
         resume = self.resume()
         path = f'/api/resumes/{resume["id"]}'
-        result = self.call('POST', path + '/comments', {'content': 'Explain the outcome.'}, self.peer)
+        sections = dict(clarity='Explain the outcome.', formatting='Use headings.', role_fit='Name the role.', top_changes='Show a project.')
+        content, error = review_content(sections)
+        self.assertIsNone(error)
+        self.assertEqual(self.call('POST', path + '/comments', {'content': content}, self.peer).status_code, 400)
+        with self.app.app_context():
+            database.start_review(resume['id'], self.peer['id'], int(time.time()) - 325)
+        result = self.call('POST', path + '/comments', {'content': content}, self.peer)
         self.assertEqual(result.status_code, 201)
         comment = result.json
         cp = f'/api/comments/{comment["id"]}'
@@ -74,16 +82,21 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}, self.peer).status_code, 403)
         self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': True}).status_code, 400)
         self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}).status_code, 200)
-        self.assertEqual(self.call('GET', path + '/ratings').json, {str(comment['id']): 1})
+        self.assertGreaterEqual(comment['review_seconds'], 300)
+        self.assertEqual(self.call('PUT', cp + '/specificity', {'specific': 1}).status_code, 200)
+        self.assertEqual(self.call('PUT', cp + '/applied', {'applied': 1}).status_code, 200)
+        self.assertEqual(self.call('GET', path + '/ratings').json, {str(comment['id']): {'helpful': 1, 'specific': 1}})
+        before = self.call('GET', f'/api/reviewers/{self.peer["id"]}').json
+        self.assertEqual((before['total'], before['specific_total'], before['applied']), (1, 1, 1))
         self.assertEqual(self.call('PUT', cp + '/exaggeration', {'flagged': 1}).status_code, 200)
-        self.assertEqual(self.call('PATCH', cp, {'content': 'Clarify your contribution.'}, self.peer).status_code, 200)
+        self.assertEqual(self.call('PATCH', cp, {'content': content.replace('Explain the outcome.', 'Clarify your contribution.')}, self.peer).status_code, 200)
         records = self.call('GET', path + '/comments').json
         self.assertEqual(records[0]['author_display_name'], 'Sam')
         self.assertEqual(records[0]['pushes_exaggeration'], 1)
         self.assertNotIn('email', records[0])
         self.assertNotIn('password_hash', records[0])
         reputation = self.call('GET', f'/api/reviewers/{self.peer["id"]}').json
-        self.assertEqual(reputation, {'helpful': 1, 'total': 1, 'percentage': 100})
+        self.assertEqual((reputation['total'], reputation['specific_total'], reputation['applied']), (0, 0, 0))
         self.assertEqual(self.call('DELETE', cp + '/rating').status_code, 200)
         self.assertEqual(self.call('GET', path + '/ratings').json, {})
         self.assertEqual(self.call('DELETE', cp, user=self.peer).status_code, 200)

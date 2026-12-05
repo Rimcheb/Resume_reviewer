@@ -5,14 +5,18 @@
 <header class="page-heading"><div><h1>{{ display_name }} feedback</h1></div></header>
 <section class="card editor" aria-label="Reviewer helpfulness">
 <p class="note">Reviewer #{{ user_id }} · Display names are chosen by users and are not verified or unique.</p>
-{% if reputation.total >= min_reviews %}
-<p>{{ reputation.helpful }} of {{ reputation.total }} rated comments marked helpful
-    ({{ reputation.percentage }}%).</p>
-{% else %}
-<p>The score appears after {{ min_reviews }} rated reviews ({{ reputation.total }} so far).</p>
-{% endif %}
-<p>Only the resume owner can rate another member's feedback.
-    The percentage is helpful ratings divided by all ratings, rounded to a whole number.
+<table>
+    <tr><th scope="row">Helpful</th>
+        <td>{% if reputation.total >= min_reviews %}{{ reputation.helpful }} of {{ reputation.total }}
+            rated reviews ({{ reputation.percentage }}%){% else %}Appears after {{ min_reviews }} rated reviews ({{ reputation.total }} so far){% endif %}</td></tr>
+    <tr><th scope="row">Specific</th>
+        <td>{% if reputation.specific_total >= min_reviews %}{{ reputation.specific }} of {{ reputation.specific_total }}
+            rated reviews ({{ reputation.specific_percentage }}%){% else %}Appears after {{ min_reviews }} rated reviews ({{ reputation.specific_total }} so far){% endif %}</td></tr>
+</table>
+<p>{{ reputation.applied }} suggestion{{ "" if reputation.applied == 1 else "s" }} applied by resume owners.</p>
+<p>Only the resume owner can rate another member's feedback, first as helpful or not, then as
+    specific or vague. Each percentage is the "yes" ratings divided by all ratings of that kind,
+    rounded to a whole number, and appears once that kind has {{ min_reviews }} ratings.
     Unrated comments and self-comments do not count.</p>
 <p><a href="{{ url_for('resumes.feed') }}">Browse resumes</a></p>
 </section>

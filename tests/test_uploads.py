@@ -57,7 +57,7 @@ class UploadTests(unittest.TestCase):
             session['user_id'] = self.owner['id']
 
     def post(self, path='/resumes/import', data=None, filename='resume.docx', payload=None):
-        page = self.client.get('/resumes/new').get_data(as_text=True)
+        page = self.client.get('/account').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         values = {'csrf_token': token, 'target_field': 'Software engineering', 'feedback_request': 'Review projects', 'resume': 'Existing draft'}
         values.update(data or {})

@@ -9,10 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import comment_error
+from backend.comments import MIN_REVIEW_SECONDS, comment_error, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner
-from backend.resumes import MAX_PAGE, PAGE_SIZE, submission_error
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
 
 
 def json_fields(*names):
@@ -114,7 +114,10 @@ def create_app(config=None):
             fields = json_fields("content", "target_field", "feedback_request")
             if submission_error(*fields):
                 abort(400)
-            return jsonify(database.create_resume(g.user["id"], *fields)), 201
+            if resumes_allowed(g.user["id"]) == 0:
+                abort(403)
+            content, field, feedback = fields
+            return jsonify(database.create_resume(g.user["id"], redact(content), field, redact(feedback))), 201
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -139,17 +142,23 @@ def create_app(config=None):
         fields = json_fields("content", "target_field", "feedback_request")
         if submission_error(*fields):
             abort(400)
-        return {"changed": database.update_resume(resume_id, *fields)}
+        content, field, feedback = fields
+        return {"changed": database.update_resume(resume_id, redact(content), field, redact(feedback))}
 
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
-        existing_resume(resume_id)
+        resume = existing_resume(resume_id)
         if request.method == "GET":
             return jsonify(database.list_comments(resume_id))
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content)), 201
+        spent = None
+        if resume["user_id"] != g.user["id"]:
+            spent = review_seconds(resume_id)
+            if review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+                abort(400)
+        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent)), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
@@ -162,6 +171,8 @@ def create_app(config=None):
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
+        if review_sections(record["content"]) is not None and review_sections(content) is None:
+            abort(400)
         return {"changed": database.update_comment(comment_id, content)}
 
     @app.route("/api/comments/<int:comment_id>/rating", methods=["PUT", "DELETE"])
@@ -172,6 +183,16 @@ def create_app(config=None):
         else:
             database.save_rating(comment_id, g.user["id"], binary_field("helpful"))
         return {"changed": True}
+
+    @app.put("/api/comments/<int:comment_id>/specificity")
+    def specificity(comment_id):
+        rating_owner(comment_id)
+        return {"changed": database.save_specificity(comment_id, g.user["id"], binary_field("specific"))}
+
+    @app.put("/api/comments/<int:comment_id>/applied")
+    def applied(comment_id):
+        rating_owner(comment_id)
+        return {"changed": database.mark_applied(comment_id, binary_field("applied"))}
 
     @app.put("/api/comments/<int:comment_id>/exaggeration")
     def exaggeration(comment_id):

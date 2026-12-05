@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPCookieProcessor, Request
@@ -51,7 +52,7 @@ def main():
         credentials = dict(email=f'service-test-{role}-{state["tag"]}@example.com', password=state['password'])
         if args.mode == 'create':
             assert browser.post('/register', '/register', display_name='Test ' + role.title(), **credentials)[0] == '/login'
-        assert browser.post('/login', '/login', **credentials)[0] == '/account'
+        assert browser.post('/login', '/login', **credentials)[0] == '/resumes'
     owner, peer = browsers
     resume = 'Fictional service test ' + state['tag'] + ': built a scheduling tool for classmates.'
     comment = 'Explain your own contribution and what you learned.'
@@ -61,7 +62,13 @@ def main():
         assert re.fullmatch(r'/resumes/\d+', path) and resume in body
         state['path'] = path
         args.state.write_text(json.dumps(state))
-        assert comment in peer.post(path, path + '/comments', comment=comment)[1]
+        # Start the real review timer before measuring the five-minute minimum.
+        review_page = peer.get(path)
+        minimum = int(re.search(r'id="review-timer"[^>]*data-min="(\d+)"', review_page)[1])
+        print(f'Waiting {minimum} seconds for the review timer.', flush=True)
+        time.sleep(minimum + 1)
+        assert comment in peer.post(path, path + '/comments', clarity=comment, formatting='Use clear headings.',
+                                    role_fit='Name the role.', top_changes='Lead with a project.')[1]
         body = owner.get(path)
         rating_path = re.search(r'action="(/comments/\d+/rating)"', body)[1]
         state['rating_path'] = rating_path
