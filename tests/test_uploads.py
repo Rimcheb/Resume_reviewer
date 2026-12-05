@@ -110,7 +110,7 @@ class UploadTests(unittest.TestCase):
 
     def test_oversize_file_and_extracted_text_rejected(self):
         result = self.post(filename='large.pdf', payload=b'%PDF-'+b'x'*(2*1024*1024))
-        self.assertEqual(result.status_code, 400)
+        self.assertEqual(result.status_code, 413)
         self.assertEqual(self.post(filename='large.pdf', payload=b'x'*(3*1024*1024)).status_code, 413)
         document = Document()
         document.add_paragraph('x'*20000)

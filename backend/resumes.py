@@ -17,7 +17,7 @@ from backend.comments import (
     review_started,
     timer_context,
 )
-from backend.uploads import MAX_UPLOAD_BYTES, extract_upload, UploadError
+from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import require_owner
@@ -85,6 +85,7 @@ def submission_form(content="", target_field="", feedback_request="", error=None
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
+        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG,
     )
 
 

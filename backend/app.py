@@ -24,7 +24,7 @@ def allow_uploads():
     Registered before CSRFProtect, whose own hook reads the form before any view runs.
     """
     if request.endpoint in UPLOAD_ENDPOINTS:
-        request.max_content_length = resumes.MAX_UPLOAD_BYTES + 64 * 1024  # Allow for the rest of the form.
+        request.max_content_length = resumes.MAX_UPLOAD_BYTES + 256 * 1024  # Allow for the rest of the form.
         if request.content_length is not None and request.content_length > request.max_content_length:
             abort(413)
 
@@ -32,7 +32,7 @@ def allow_uploads():
 def too_large(error):
     """Explain a request over the body limit instead of showing a bare 413."""
     if request.endpoint in UPLOAD_ENDPOINTS:
-        message = "That file is too large. Upload a PDF or Word file under 2 MB, or paste the text."
+        message = resumes.TOO_BIG
     else:
         message = "That request is too large."
     return render_template("error.html", message=message), 413
