@@ -65,10 +65,28 @@ jobs:
     needs: tests
     if: needs.tests.outputs.dockerfile == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Build the application image
         run: docker build --tag resume-reviewer:ci .
+      - name: Verify Compose restart and recovery on manual runs
+        if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
+        run: |
+          set -euo pipefail
+          python3 scripts/setup_docker_env.py
+          docker compose build
+          docker compose up -d --wait db
+          docker compose run --rm --no-deps feedback python -m scripts.initialize_services
+          docker compose up -d --wait
+          python3 scripts/check_services.py create --state "$RUNNER_TEMP/demo.json"
+          docker compose up -d --force-recreate --wait
+          python3 scripts/check_services.py verify --state "$RUNNER_TEMP/demo.json"
+          docker compose exec -T db pg_dump -U resume -d resume_reviewer -Fc > "$RUNNER_TEMP/demo.dump"
+          docker compose -p recovery up -d --wait db
+          docker compose -p recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < "$RUNNER_TEMP/demo.dump"
+          docker compose -p recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
+          APP_PORT=5002 docker compose -p recovery up -d --build --wait
+          python3 scripts/check_services.py verify --url http://localhost:5002 --state "$RUNNER_TEMP/demo.json"

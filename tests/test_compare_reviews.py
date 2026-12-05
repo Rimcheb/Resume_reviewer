@@ -32,7 +32,7 @@ class CompareReviewsTests(unittest.TestCase):
     def post_as(self, user_id, answers):
         with self.client.session_transaction() as session:
             session['user_id'] = user_id
-        return self.client.post(f'/resumes/{self.resume}/comments', data=answers)
+        return self.client.post(f'/resumes/{self.resume}/comments', data={**answers, 'line': '1'})  # reviews name a line (#101)
 
     def cells(self):
         page = self.client.get(f'/resumes/{self.resume}').get_data(as_text=True)

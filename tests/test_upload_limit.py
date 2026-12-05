@@ -28,8 +28,10 @@ class UploadLimitTests(unittest.TestCase):
     def test_file_size_is_checked_separately_from_the_form(self):
         limit = 2 * 1024 * 1024
         token = re.search(r'name="csrf_token" value="([^"]+)"', self.sign_in()).group(1)
-        with patch('backend.resumes.file_text', return_value='Resume text') as parse:
-            for size, status in ((limit + 1, 413), (limit, 303)):
+        with patch('backend.uploads.subprocess.Popen') as parse:
+            parse.return_value.communicate.return_value = (b'"Resume text"', None)
+            parse.return_value.returncode = 0
+            for size, status in ((limit + 1, 413), (limit, 200)):
                 with self.subTest(size=size):
                     response = self.client.post('/resumes', data={
                         'csrf_token': token, 'target_field': 'Research',
@@ -37,6 +39,8 @@ class UploadLimitTests(unittest.TestCase):
                     response.request.close()
                     response.request.environ['wsgi.input'].close()
                     self.assertEqual(response.status_code, status)
+                    if size == limit:
+                        self.assertIn('Resume text', response.get_data(as_text=True))
             self.assertEqual(parse.call_count, 1)
 
     def test_server_gives_the_same_red_message_when_a_big_file_gets_through(self):

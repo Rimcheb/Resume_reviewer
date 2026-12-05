@@ -34,7 +34,7 @@
               maxlength="{{ feedback_limit }}" aria-describedby="feedback-limit">{{ feedback_request }}</textarea>
     <p id="feedback-limit" class="note">Up to {{ feedback_limit }} characters.</p>
 
-    {% set mode = request.form.get("input_mode") or ("paste" if content else "upload") %}
+    {% set mode = input_mode or request.form.get("input_mode") or ("paste" if content else "upload") %}
     <fieldset class="input-mode">
         <legend>How do you want to add your resume?</legend>
         <label><input type="radio" id="mode-upload" name="input_mode" value="upload"{% if mode == "upload" %} checked{% endif %}> Upload a file</label>
@@ -47,14 +47,18 @@
            aria-describedby="resume-file-note file-too-big" data-max-bytes="{{ max_upload_bytes }}">
     <p id="file-too-big" class="message-error" role="alert" hidden>{{ too_big }}</p>
     <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
-    <p id="resume-file-note" class="note">Up to 2 MB. We keep only the text, never the file.</p>
+    <button type="submit" aria-describedby="resume-file-note" formnovalidate
+            formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
+    <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
+        Check and edit the text before saving. Only the text is saved.</p>
+
     </div>
 
     <div class="paste-mode">
-    <label for="resume">Paste your resume</label>
+    <label for="resume">Resume text</label>
     <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
-    <p id="resume-note" class="note">Up to {{ resume_limit }} characters.</p>
+    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
     </div>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>
 </form>
