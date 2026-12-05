@@ -34,7 +34,7 @@ def register():
     display_name = ""
     error = None
     status = 200
-    next_url = safe_next(request.args.get("next", ""))  # e.g. a share link that sent them here
+    next_url = safe_next(request.args["next"]) if request.args.get("next") else None
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
