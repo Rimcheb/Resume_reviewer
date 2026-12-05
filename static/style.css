@@ -210,7 +210,7 @@ textarea:focus, select:focus, input:not([type="hidden"]):focus {
     gap: var(--space-2) var(--space-3);
 }
 
-.action, button {
+.action, button, a.button-danger {
     border: 1px solid transparent;
     color: var(--color-surface);
     background: var(--color-primary);
@@ -442,6 +442,18 @@ button:disabled {
 .main-nav a:focus-visible, .main-nav button:focus-visible {
     outline: 3px solid var(--color-text);
     outline-offset: var(--space-1);
+}
+
+a.button-danger {
+    display: inline-block;
+    text-decoration: none;
+}
+
+a.button-danger,
+button.button-danger,
+button.button-danger:hover,
+button.button-danger:active {
+    background: var(--color-error);
 }
 
 /* Side-by-side review comparison: one column per reviewer, stacking on phones. */
