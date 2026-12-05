@@ -16,7 +16,7 @@
   /* ---------- Colors ---------- */
   --color-primary: #0866cd;        /* buttons, links, selected states */
   --color-primary-hover: #0758b6;
-  --color-accent: #168aff;         /* icons on white */
+  --color-accent: #4088f7;         /* icons on white; same blue as the favicon */
   --color-accent-surface: #cfe6ff;
   --color-text: #172b4d;
   --color-text-muted: #4d617d;
