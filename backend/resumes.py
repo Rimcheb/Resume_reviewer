@@ -201,6 +201,23 @@ def edit(resume_id):
                            resume["feedback_request"], resume=resume)
 
 
+@bp.get("/resumes/<int:resume_id>/delete")
+@login_required
+def confirm_delete(resume_id):
+    """Show the owner what will be removed when they delete their resume."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_owner(resume["user_id"])
+    return render_template(
+        "confirm_delete.html",
+        label="Delete résumé",
+        message="Deleting this résumé will also delete all its comments.",
+        delete_url=url_for("resumes.delete", resume_id=resume_id),
+        cancel_url=url_for("resumes.detail", resume_id=resume_id),
+    )
+
+
 @bp.post("/resumes/<int:resume_id>/delete")
 @login_required
 def delete(resume_id):
