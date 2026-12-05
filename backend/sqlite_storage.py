@@ -1,19 +1,27 @@
-"""Implement storage operations using SQLite and SQLAlchemy."""
+"""Implement storage operations using SQLite or Postgres with SQLAlchemy."""
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
 from sqlalchemy import case, create_engine, event, inspect, select, func, delete, update
-from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.engine import URL
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from backend.database import ClaimUnavailable
-from backend.fields import normalize_field
+from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ReviewClaim, ReviewCredit, ReviewStart, User
-from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command
-from sqlalchemy.dialects.sqlite import insert
+from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command, upgrade_postgres_command
+
+
+def insert(model):
+    """Use the upsert supported by the current database."""
+    if get_db().get_bind().dialect.name == "postgresql":
+        return postgres_insert(model)
+    return sqlite_insert(model)
 
 
 def configure_connection(connection, connection_record):
@@ -46,13 +54,15 @@ def close_db(error=None):
 
 def init_db():
     """Create the model tables atomically, only when no tables exist."""
-    Path(current_app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     engine = current_app.extensions["database_engine"]
+    if engine.dialect.name == "sqlite":
+        Path(current_app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     with engine.begin() as connection:
         if inspect(connection).get_table_names():
             raise click.ClickException("Database already has tables. Nothing was changed.")
         Base.metadata.create_all(connection)
-        connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if engine.dialect.name == "sqlite":
+            connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 @click.command("init-db")
@@ -64,16 +74,25 @@ def init_db_command():
 
 
 def init_app(app):
-    """Configure SQLite connections and register cleanup and setup."""
-    url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
-    engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
-    event.listen(engine, "connect", configure_connection)
-    event.listen(engine, "begin", begin_transaction)
+    """Use Postgres when configured, otherwise keep the local SQLite setup."""
+    if app.config["DATABASE_URL"]:
+        url = make_url(app.config["DATABASE_URL"])
+        if url.get_backend_name() not in {"postgres", "postgresql"}:
+            raise RuntimeError("DATABASE_URL must point to Postgres.")
+        app.cli.add_command(upgrade_postgres_command)
+        url = url.set(drivername="postgresql+psycopg")
+        engine = create_engine(url, poolclass=NullPool, hide_parameters=True,
+                               connect_args={"prepare_threshold": None})
+    else:
+        url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
+        engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+        event.listen(engine, "connect", configure_connection)
+        event.listen(engine, "begin", begin_transaction)
+        app.cli.add_command(upgrade_db_command)
+        app.cli.add_command(backup_db_command)
     app.extensions["database_engine"] = engine
     app.teardown_appcontext(close_db)
     app.cli.add_command(init_db_command)
-    app.cli.add_command(upgrade_db_command)
-    app.cli.add_command(backup_db_command)
 
 
 def user_data(user):
@@ -126,10 +145,18 @@ def update_review_fields(user_id, review_fields):
     user.review_fields = "\n".join(review_fields)
     try:
         db.commit()
-    except SQLAlchemyError:
+    except Exception:
         db.rollback()
         raise
     return True
+
+
+def utc_timestamp(value):
+    """Normalize offset-aware database timestamps before the UI labels them UTC."""
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return value  # SQLite CURRENT_TIMESTAMP already stores UTC.
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def resume_data(resume, has_peer_feedback=False):
@@ -140,7 +167,7 @@ def resume_data(resume, has_peer_feedback=False):
         "id": resume.id,
         "user_id": resume.user_id,
         "content": resume.content,
-        "created_at": resume.created_at,
+        "created_at": utc_timestamp(resume.created_at),
         "target_field": resume.target_field,
         "feedback_request": resume.feedback_request,
         "share_token": resume.share_token,
@@ -196,6 +223,8 @@ def get_resume_by_token(share_token):
 def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
     """Filter, order, and limit rows in SQL; the feed hides private and claimed resumes."""
     query = resume_query()
+    field = (postgres_field(Resume.target_field) if get_db().get_bind().dialect.name == "postgresql"
+             else func.canonical_field(Resume.target_field))
     if user_id is not None:
         query = query.where(Resume.user_id == user_id)
     else:
@@ -210,10 +239,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
         category = normalize_field(target_field)
         if category is None:
             return []
-        query = query.where(func.canonical_field(Resume.target_field) == category)
+        query = query.where(field == category)
     order = [Resume.created_at.desc(), Resume.id.desc()]
     if preferred_fields:  # same alias-aware category as the filter, so "SWE" counts as Software engineering
-        order.insert(0, case((func.canonical_field(Resume.target_field).in_(preferred_fields), 0), else_=1))
+        order.insert(0, case((field.in_(preferred_fields), 0), else_=1))
     query = query.order_by(*order)
     rows = get_db().execute(query.limit(limit).offset(offset)).all()
     records = []
@@ -228,7 +257,7 @@ def comment_data(comment):
         return None
     return {
         "id": comment.id, "resume_id": comment.resume_id, "author_id": comment.author_id,
-        "content": comment.content, "created_at": comment.created_at,
+        "content": comment.content, "created_at": utc_timestamp(comment.created_at),
         "pushes_exaggeration": comment.pushes_exaggeration,
         "applied": comment.applied,
         "review_seconds": comment.review_seconds,
@@ -243,20 +272,24 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
                       review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
+        if review_seconds is not None:
+            # A single form timer can pay for only one review, even on overlapping submissions.
+            used = db.execute(delete(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
+            ))
+            if used.rowcount == 0:
+                db.rollback()
+                return None
         db.add(comment)
         db.flush()
         if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
             db.execute(insert(ReviewCredit).values(reviewer_id=author_id, resume_id=resume_id)
                        .on_conflict_do_nothing(index_elements=["reviewer_id", "resume_id"]))
-        if review_seconds is not None:  # same transaction, so a retry cannot post the review twice
-            db.execute(delete(ReviewStart).where(
-                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
-            ))
         # Settle the reviewer's claim with the review itself: on time only if saved by the deadline.
         db.execute(update(ReviewClaim).where(
             ReviewClaim.resume_id == resume_id, ReviewClaim.reviewer_id == author_id,
             ReviewClaim.status == "open",
-        ).values(status=case((ReviewClaim.due_at >= func.datetime("now"), "done"), else_="expired")))
+        ).values(status=case((ReviewClaim.due_at >= claim_time(), "done"), else_="expired")))
         result = comment_data(comment)
         db.commit()
     except Exception:
@@ -522,9 +555,15 @@ def claim_data(claim):
             "claimed_at": claim.claimed_at, "due_at": claim.due_at, "status": claim.status}
 
 
-EXPIRE_OVERDUE = update(ReviewClaim).where(
-    ReviewClaim.status == "open", ReviewClaim.due_at < func.datetime("now")
-).values(status="expired")
+def claim_time(hours=0):
+    """Use the same sortable UTC deadline format on SQLite and PostgreSQL."""
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def expire_overdue(db):
+    db.execute(update(ReviewClaim).where(
+        ReviewClaim.status == "open", ReviewClaim.due_at < claim_time()
+    ).values(status="expired"))
 
 
 def expire_claims():
@@ -535,7 +574,7 @@ def expire_claims():
     """
     db = get_db()
     try:
-        db.execute(EXPIRE_OVERDUE)
+        expire_overdue(db)
         db.commit()
     except OperationalError:
         db.rollback()
@@ -559,9 +598,9 @@ def claim_review(resume_id, reviewer_id, hours):
     db = get_db()
     db.commit()  # end this request's read transaction, so the write below queues for the lock
     try:
-        db.execute(EXPIRE_OVERDUE)
+        expire_overdue(db)
         claim = ReviewClaim(resume_id=resume_id, reviewer_id=reviewer_id,
-                            due_at=func.datetime("now", f"+{int(hours)} hours"))
+                            due_at=claim_time(hours))
         db.add(claim)
         db.flush()
         db.refresh(claim)
@@ -604,11 +643,13 @@ def review_balance(user_id):
 
 def is_ready():
     """Check the database file, schema version and mapped columns without writing."""
-    if not Path(current_app.config["DATABASE"]).is_file():
+    engine = current_app.extensions["database_engine"]
+    sqlite = engine.dialect.name == "sqlite"
+    if sqlite and not Path(current_app.config["DATABASE"]).is_file():
         return False
     try:
-        with current_app.extensions["database_engine"].connect() as connection:
-            if connection.exec_driver_sql("PRAGMA user_version").scalar() != SCHEMA_VERSION:
+        with engine.connect() as connection:
+            if sqlite and connection.exec_driver_sql("PRAGMA user_version").scalar() != SCHEMA_VERSION:
                 return False
             for table in Base.metadata.sorted_tables:
                 connection.execute(select(table).limit(0))

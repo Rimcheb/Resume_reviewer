@@ -36,6 +36,76 @@ class IdentityTests(unittest.TestCase):
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         return self.client.post('/account', data={**data, 'csrf_token': token})
 
+    def test_resume_delete_confirmation_and_permissions(self):
+        """Only the owner can confirm deletion of a resume and its comments."""
+        resume_id = self.resume['id']
+        detail_url = f'/resumes/{resume_id}'
+        delete_url = f'{detail_url}/delete'
+
+        self.login(self.peer['id'])
+        detail = self.client.get(detail_url).get_data(as_text=True)
+        self.assertNotIn(delete_url, detail)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', detail).group(1)
+        self.assertEqual(self.client.get(delete_url).status_code, 403)
+        self.assertEqual(self.client.post(delete_url, data={'csrf_token': token}).status_code, 403)
+
+        self.login(self.owner['id'])
+        detail = self.client.get(detail_url).get_data(as_text=True)
+        self.assertIn(f'<a class="button-danger" href="{delete_url}">Delete résumé</a>', detail)
+        confirmation = self.client.get(delete_url)
+        self.assertEqual(confirmation.status_code, 200)
+        page = confirmation.get_data(as_text=True)
+        self.assertIn('will also delete all its comments.', page)
+        form_start = f'<form method="post" action="{delete_url}">'
+        self.assertIn(form_start, page)
+        delete_form = page.split(form_start)[1]
+        self.assertIn('class="button-danger"', delete_form)
+        self.assertIn(f'href="{detail_url}">Cancel</a>', delete_form)
+        self.assertIn('Resume text', self.client.get(detail_url).get_data(as_text=True))
+        self.assertEqual(self.client.post(delete_url).status_code, 400)
+        self.assertIn('Resume text', self.client.get(detail_url).get_data(as_text=True))
+
+        token = re.search(r'name="csrf_token" value="([^"]+)"', delete_form).group(1)
+        self.assertEqual(self.client.post(delete_url, data={'csrf_token': token}).status_code, 303)
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+        with self.app.app_context():
+            self.assertEqual(database.list_comments(resume_id), [])
+
+    def test_comment_delete_confirmation_and_permissions(self):
+        """Only the comment author can confirm deletion of their comment."""
+        resume_id = self.resume['id']
+        detail_url = f'/resumes/{resume_id}'
+        with self.app.app_context():
+            comment_id = database.list_comments(resume_id)[0]['id']
+        delete_url = f'/comments/{comment_id}/delete'
+
+        detail = self.client.get(detail_url).get_data(as_text=True)
+        self.assertNotIn(delete_url, detail)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', detail).group(1)
+        self.assertEqual(self.client.get(delete_url).status_code, 403)
+        self.assertEqual(self.client.post(delete_url, data={'csrf_token': token}).status_code, 403)
+
+        self.login(self.peer['id'])
+        detail = self.client.get(detail_url).get_data(as_text=True)
+        self.assertIn(f'<a class="button-danger" href="{delete_url}">Delete comment</a>', detail)
+        confirmation = self.client.get(delete_url)
+        self.assertEqual(confirmation.status_code, 200)
+        page = confirmation.get_data(as_text=True)
+        self.assertIn('This will permanently delete your comment.', page)
+        form_start = f'<form method="post" action="{delete_url}">'
+        self.assertIn(form_start, page)
+        delete_form = page.split(form_start)[1]
+        self.assertIn('class="button-danger"', delete_form)
+        self.assertIn(f'href="{detail_url}#comment-{comment_id}">Cancel</a>', delete_form)
+        self.assertIn('Add project details', self.client.get(detail_url).get_data(as_text=True))
+        self.assertEqual(self.client.post(delete_url).status_code, 400)
+        self.assertIn('Add project details', self.client.get(detail_url).get_data(as_text=True))
+
+        token = re.search(r'name="csrf_token" value="([^"]+)"', delete_form).group(1)
+        self.assertEqual(self.client.post(delete_url, data={'csrf_token': token}).status_code, 303)
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+        self.assertIn('Resume text', self.client.get(detail_url).get_data(as_text=True))
+
     def test_names_and_ownership_visible_without_private_email(self):
         detail = self.client.get(f'/resumes/{self.resume["id"]}').get_data(as_text=True)
         self.assertIn('Sam</a>', detail)

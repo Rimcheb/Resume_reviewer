@@ -24,7 +24,9 @@
 <div class="resume-list">
 {% for resume in resumes %}
 <article class="card resume-summary">
-    <h3><a href="{{ url_for('resumes.detail', resume_id=resume.id, return_to=url_for(endpoint, page=page, field=target_field)) }}">{{ resume.target_field or "Resume" }} #{{ resume.id }}</a></h3>
+    {% set title = resume.target_field or "Resume" %}
+    <h3><a href="{{ url_for('resumes.detail', resume_id=resume.id, return_to=url_for(endpoint, page=page, field=target_field)) }}"
+           aria-label="{{ title }} résumé, submitted {{ resume.created_at | readable_date }}, item {{ loop.index }}">{{ title }}</a></h3>
     {% if resume.user_id == g.user.id %}<span class="badge">Your résumé</span>{% endif %}
     {% if preferred %}<span class="badge">{{ "In your fields" if resume.in_your_fields else "Outside your fields" }}</span>{% endif %}
     <p class="note">Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>

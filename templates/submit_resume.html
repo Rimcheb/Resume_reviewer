@@ -44,16 +44,32 @@
               maxlength="{{ feedback_limit }}" aria-describedby="feedback-limit">{{ feedback_request }}</textarea>
     <p id="feedback-limit" class="note">Up to {{ feedback_limit }} characters.</p>
 
+    {% set mode = input_mode or request.form.get("input_mode") or ("paste" if content else "upload") %}
+    <fieldset class="input-mode">
+        <legend>How do you want to add your resume?</legend>
+        <label><input type="radio" id="mode-upload" name="input_mode" value="upload"{% if mode == "upload" %} checked{% endif %}> Upload a file</label>
+        <label><input type="radio" id="mode-paste" name="input_mode" value="paste"{% if mode != "upload" %} checked{% endif %}> Paste text</label>
+    </fieldset>
+
+    <div class="upload-mode">
     <label for="resume_file">Upload your resume (PDF or Word .docx)</label>
     <input id="resume_file" name="resume_file" type="file" accept=".pdf,.docx"
-           aria-describedby="resume-file-note">
-    <p id="resume-file-note" class="note">Up to 2 MB. We keep only the text, never the file.
-        If you choose a file, its text replaces the text below.</p>
+           aria-describedby="resume-file-note file-too-big" data-max-bytes="{{ max_upload_bytes }}">
+    <p id="file-too-big" class="message-error" role="alert" hidden>{{ too_big }}</p>
+    <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
+    <button type="submit" aria-describedby="resume-file-note" formnovalidate
+            formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
+    <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
+        Check and edit the text before saving. Only the text is saved.</p>
 
-    <label for="resume">Or paste your resume</label>
+    </div>
+
+    <div class="paste-mode">
+    <label for="resume">Resume text</label>
     <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
-    <p id="resume-note" class="note">Up to {{ resume_limit }} characters. Paste text or upload a PDF/DOCX.</p>
+    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
+    </div>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>
 </form>
 {% if resume %}<p class="after-card"><a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">Back to resume</a></p>{% endif %}

@@ -27,5 +27,8 @@ def require_viewer(resume):
     """
     if resume["share_token"] is None or g.user["id"] == resume["user_id"]:
         return
-    if resume["share_token"] not in session.get("share_tokens", []):
+    tokens = g.get("share_tokens")
+    if tokens is None:
+        tokens = session.get("share_tokens", [])
+    if resume["share_token"] not in tokens:
         abort(404)

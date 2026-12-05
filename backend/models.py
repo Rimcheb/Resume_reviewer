@@ -84,7 +84,8 @@ class ReviewClaim(Base):
     status = Column(Text, nullable=False, server_default="open")
     __table_args__ = (
         CheckConstraint("status IN ('open', 'done', 'expired')"),
-        Index("ix_review_claims_one_open", "resume_id", unique=True, sqlite_where=text("status = 'open'")),
+        Index("ix_review_claims_one_open", "resume_id", unique=True,
+              sqlite_where=text("status = 'open'"), postgresql_where=text("status = 'open'")),
         Index("ix_review_claims_reviewer", "reviewer_id", "status"),
     )
 

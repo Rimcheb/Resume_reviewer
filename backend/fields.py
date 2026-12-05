@@ -1,6 +1,7 @@
 """Normalize supported role categories without changing original résumé text."""
 
 from backend.models import FIELDS
+from sqlalchemy import case, func
 
 ALIASES = {
     'swe': 'Software engineering', 'software engineer': 'Software engineering',
@@ -26,3 +27,14 @@ def normalize_field(value):
             label = label[:-len(suffix)].strip()
             break
     return CANONICAL.get(label) or ALIASES.get(label)
+
+
+def postgres_field(column):
+    """Normalize legacy labels in Postgres before filtering and pagination."""
+    label = func.lower(func.btrim(func.regexp_replace(column, r'\s+', ' ', 'g')))
+    label = func.regexp_replace(label, r' (internship|intern)$', '')
+    return case(
+        (func.length(column) > 100, None),
+        *[(label == name, category) for name, category in {**ALIASES, **CANONICAL}.items()],
+        else_=None,
+    )

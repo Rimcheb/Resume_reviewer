@@ -1,3 +1,4 @@
+import time
 import sqlite3
 import tempfile
 import unittest
@@ -27,9 +28,8 @@ class ReviewDeadlineTests(unittest.TestCase):
             self.other = database.create_user('other@example.com', 'x', 'Kim')['id']
             self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
         self.client = self.login(self.peer)
-        timed = mock.patch('backend.comments.review_seconds', return_value=600)  # past the 5-minute minimum (#97)
-        timed.start()
-        self.addCleanup(timed.stop)
+        with self.app.app_context():
+            database.start_review(self.resume, self.peer, int(time.time()) - 600)
 
     def login(self, user_id):
         client = self.app.test_client()
@@ -52,6 +52,15 @@ class ReviewDeadlineTests(unittest.TestCase):
         self.raw("UPDATE review_claims SET due_at = datetime('now', '-1 minute')")  # deadline passed, nobody browsed
         self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         self.assertEqual((self.reliability()['done'], self.reliability()['expired']), (0, 1))
+
+    def test_overlapping_submissions_can_only_consume_one_timer(self):
+        # Both requests already passed the web timer check before either saved.
+        with self.app.app_context():
+            first = database.create_comment(self.resume, self.peer, 'Feedback', 600, 1, 'Resume text')
+            retry = database.create_comment(self.resume, self.peer, 'Feedback', 600, 1, 'Resume text')
+            self.assertIsNotNone(first)
+            self.assertIsNone(retry)
+            self.assertEqual(len(database.list_comments(self.resume)), 1)
 
     def test_on_time_review_counts_as_done(self):
         self.client.post(f'/resumes/{self.resume}/claim')

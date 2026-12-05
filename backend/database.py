@@ -7,6 +7,10 @@ def init_app(app):
     backend = app.config["STORAGE_BACKEND"]
     backend.init_app(app)
     app.extensions["storage"] = backend
+    app.extensions["feedback"] = backend
+    if app.config.get("FEEDBACK_API_URL"):
+        from backend.feedback_client import FeedbackClient
+        app.extensions["feedback"] = FeedbackClient(app.config["FEEDBACK_API_URL"], app.config.get("FEEDBACK_API_KEY"))
 
 
 def get_user_by_email(email):
@@ -32,43 +36,43 @@ def update_review_fields(user_id, review_fields):
 
 def create_resume(user_id, content, target_field, feedback_request, share_token=None):
     """Save validated submission fields and return a plain resume record."""
-    return current_app.extensions["storage"].create_resume(
+    return current_app.extensions["feedback"].create_resume(
         user_id, content, target_field, feedback_request, share_token
     )
 
 
 def get_resume_by_token(share_token):
     """Return the private resume with this share token, or None."""
-    return current_app.extensions["storage"].get_resume_by_token(share_token)
+    return current_app.extensions["feedback"].get_resume_by_token(share_token)
 
 
 def get_resume_by_id(resume_id):
     """Return a resume record, or None when it does not exist."""
-    return current_app.extensions["storage"].get_resume_by_id(resume_id)
+    return current_app.extensions["feedback"].get_resume_by_id(resume_id)
 
 
 def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
     """Newest first, preferred fields first; the feed hides resumes others claimed from viewer_id."""
-    return current_app.extensions["storage"].list_resumes(
+    return current_app.extensions["feedback"].list_resumes(
         user_id, target_field, limit, offset, preferred_fields, viewer_id
     )
 
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
     """Save validated comment text, with review time and the resume line it is about."""
-    return current_app.extensions["storage"].create_comment(
+    return current_app.extensions["feedback"].create_comment(
         resume_id, author_id, content, review_seconds, line_number, line_text
     )
 
 
 def list_comments(resume_id):
     """Return one resume's comments oldest first, breaking timestamp ties by ID."""
-    return current_app.extensions["storage"].list_comments(resume_id)
+    return current_app.extensions["feedback"].list_comments(resume_id)
 
 
 def get_comment_by_id(comment_id):
     """Return a plain comment record, or None if it does not exist."""
-    return current_app.extensions["storage"].get_comment_by_id(comment_id)
+    return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
 def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
@@ -76,7 +80,7 @@ def update_resume(resume_id, content, target_field, feedback_request, share_toke
 
     share_token is left as it is unless given: a token makes the resume private, None public.
     """
-    return current_app.extensions["storage"].update_resume(
+    return current_app.extensions["feedback"].update_resume(
         resume_id, content, target_field, feedback_request, share_token
     )
 
@@ -93,52 +97,52 @@ def get_review_start(resume_id, reviewer_id):
 
 def delete_resume(resume_id):
     """Delete the authorized resume and its comments atomically; False if missing."""
-    return current_app.extensions["storage"].delete_resume(resume_id)
+    return current_app.extensions["feedback"].delete_resume(resume_id)
 
 
 def update_comment(comment_id, content):
     """Update validated text after an authorship check; return False if missing."""
-    return current_app.extensions["storage"].update_comment(comment_id, content)
+    return current_app.extensions["feedback"].update_comment(comment_id, content)
 
 
 def flag_exaggeration(comment_id, flagged):
     """Set (1) or clear (0) the owner's exaggeration flag after permission checks."""
-    return current_app.extensions["storage"].flag_exaggeration(comment_id, flagged)
+    return current_app.extensions["feedback"].flag_exaggeration(comment_id, flagged)
 
 
 def delete_comment(comment_id):
     """After an authorship check, delete a comment; return False if missing."""
-    return current_app.extensions["storage"].delete_comment(comment_id)
+    return current_app.extensions["feedback"].delete_comment(comment_id)
 
 
 def save_rating(comment_id, rater_id, helpful):
     """Save 0 or 1 after permission checks; replace this owner's previous rating."""
-    return current_app.extensions["storage"].save_rating(comment_id, rater_id, helpful)
+    return current_app.extensions["feedback"].save_rating(comment_id, rater_id, helpful)
 
 
 def save_specificity(comment_id, rater_id, specific):
     """Save 1 (specific) or 0 (vague) on this owner's existing rating; False if unrated."""
-    return current_app.extensions["storage"].save_specificity(comment_id, rater_id, specific)
+    return current_app.extensions["feedback"].save_specificity(comment_id, rater_id, specific)
 
 
 def delete_rating(comment_id, rater_id):
     """Remove this owner's rating after permission checks; absence is harmless."""
-    return current_app.extensions["storage"].delete_rating(comment_id, rater_id)
+    return current_app.extensions["feedback"].delete_rating(comment_id, rater_id)
 
 
 def mark_applied(comment_id, applied):
     """Set (1) or clear (0) the owner's 'I used this' mark after permission checks."""
-    return current_app.extensions["storage"].mark_applied(comment_id, applied)
+    return current_app.extensions["feedback"].mark_applied(comment_id, applied)
 
 
 def list_ratings(resume_id):
     """Map comment ID to {"helpful": 0 or 1, "specific": 0, 1 or None} for eligible ratings."""
-    return current_app.extensions["storage"].list_ratings(resume_id)
+    return current_app.extensions["feedback"].list_ratings(resume_id)
 
 
 def get_reputation(user_id):
     """Return helpful and specific counts and percentages (None if unrated) and applied count."""
-    return current_app.extensions["storage"].get_reputation(user_id)
+    return current_app.extensions["feedback"].get_reputation(user_id)
 
 
 def expire_claims():
@@ -172,7 +176,9 @@ def review_balance(user_id):
 
 def is_ready():
     """Return whether the selected storage is available and has the current schema."""
-    return current_app.extensions["storage"].is_ready()
+    storage = current_app.extensions["storage"]
+    feedback = current_app.extensions["feedback"]
+    return storage.is_ready() and (feedback is storage or feedback.is_ready())
 
 
 def update_display_name(user_id, display_name):

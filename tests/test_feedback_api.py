@@ -1,0 +1,121 @@
+"""Check that the internal API enforces its own validation and permissions."""
+
+import time
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend import database
+from backend.comments import review_content
+from backend.feedback_api import create_app
+
+
+class FeedbackAPITests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.app = create_app({'TESTING': True, 'DATABASE_URL': None,
+                               'DATABASE': str(Path(folder.name) / 'api.sqlite'),
+                               'FEEDBACK_API_KEY': 'test-internal-key'})
+        self.addCleanup(self.app.extensions['database_engine'].dispose)
+        self.assertEqual(self.app.test_cli_runner().invoke(args=['init-db']).exit_code, 0)
+        with self.app.app_context():
+            self.owner = database.create_user('private-owner@example.com', 'private-hash', 'Alex')
+            self.peer = database.create_user('private-peer@example.com', 'private-hash', 'Sam')
+        self.client = self.app.test_client()
+        self.fields = dict(content='Built a scheduling tool.', target_field='Software engineering', feedback_request='Check clarity.')
+
+    def call(self, method, path, data=None, user=None):
+        return self.client.open(path, method=method, json=data, headers={
+            'Authorization': 'Bearer test-internal-key',
+            'X-User-ID': str((user or self.owner)['id']),
+        })
+
+    def resume(self):
+        result = self.call('POST', '/api/resumes', self.fields)
+        self.assertEqual(result.status_code, 201)
+        return result.json
+
+    def test_authentication_required_even_with_a_forged_user_header(self):
+        self.assertEqual(self.client.get('/health').status_code, 200)
+        self.assertEqual(self.client.get('/ready').status_code, 200)
+        for headers in ({}, {'X-User-ID': str(self.owner['id'])},
+                        {'Authorization': 'Bearer wrong', 'X-User-ID': str(self.owner['id'])},
+                        {'Authorization': 'Bearer test-internal-key', 'X-User-ID': '99999'},
+                        {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
+            self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
+
+    def test_resume_permissions_validation_and_pagination(self):
+        record = self.resume()
+        path = f'/api/resumes/{record["id"]}'
+        self.assertEqual(record['user_id'], self.owner['id'])
+        self.assertEqual(self.call('GET', path, user=self.peer).status_code, 200)
+        for method in ('PATCH', 'DELETE'):
+            self.assertEqual(self.call(method, path, self.fields if method == 'PATCH' else None,
+                                       self.peer).status_code, 403)
+        for fields in ({**self.fields, 'user_id': self.peer['id']},
+                       {**self.fields, 'content': 1}, {**self.fields, 'target_field': 'SWE'},
+                       {**self.fields, 'content': ' '}, {**self.fields, 'content': 'x' * 20001}):
+            self.assertEqual(self.call('POST', '/api/resumes', fields).status_code, 400)
+        for query in ('limit=10000', 'offset=-1', 'limit=x', 'field=SWE', 'mine=bad'):
+            self.assertEqual(self.call('GET', '/api/resumes?' + query).status_code, 400)
+        self.assertEqual(self.call('GET', '/api/resumes?mine=1', user=self.peer).json, [])
+        self.assertEqual(len(self.call('GET', '/api/resumes?mine=1').json), 1)
+        self.assertEqual(self.call('PATCH', path, {**self.fields, 'content': 'Updated text'}).status_code, 200)
+        self.assertEqual(self.call('GET', path).json['content'], 'Updated text')
+
+    def test_comments_ratings_names_and_deletion(self):
+        resume = self.resume()
+        path = f'/api/resumes/{resume["id"]}'
+        sections = dict(clarity='Explain the outcome.', formatting='Use headings.', role_fit='Name the role.', top_changes='Show a project.')
+        content, error = review_content(sections)
+        self.assertIsNone(error)
+        review = {'content': content, 'line_number': 1, 'line_text': resume['content']}
+        self.assertEqual(self.call('POST', path + '/comments', review, self.peer).status_code, 400)
+        with self.app.app_context():
+            database.start_review(resume['id'], self.peer['id'], int(time.time()) - 325)
+        self.assertEqual(self.call('POST', path + '/comments', {**review, 'line_text': 'Old line'}, self.peer).status_code, 400)
+        result = self.call('POST', path + '/comments', review, self.peer)
+        self.assertEqual(result.status_code, 201)
+        comment = result.json
+        self.assertEqual((comment["line_number"], comment["line_text"]), (1, resume["content"]))
+        cp = f'/api/comments/{comment["id"]}'
+        self.assertEqual(self.call('PATCH', cp, {'content': 'Changed by owner'}).status_code, 403)
+        self.assertEqual(self.call('DELETE', cp).status_code, 403)
+        self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}, self.peer).status_code, 403)
+        self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': True}).status_code, 400)
+        self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}).status_code, 200)
+        self.assertGreaterEqual(comment['review_seconds'], 300)
+        self.assertEqual(self.call('PUT', cp + '/specificity', {'specific': 1}).status_code, 200)
+        self.assertEqual(self.call('PUT', cp + '/applied', {'applied': 1}).status_code, 200)
+        self.assertEqual(self.call('GET', path + '/ratings').json, {str(comment['id']): {'helpful': 1, 'specific': 1}})
+        before = self.call('GET', f'/api/reviewers/{self.peer["id"]}').json
+        self.assertEqual((before['total'], before['specific_total'], before['applied']), (1, 1, 1))
+        self.assertEqual(self.call('PUT', cp + '/exaggeration', {'flagged': 1}).status_code, 200)
+        self.assertEqual(self.call('PATCH', cp, {'content': content.replace('Explain the outcome.', 'Clarify your contribution.')}, self.peer).status_code, 200)
+        records = self.call('GET', path + '/comments').json
+        self.assertEqual(records[0]['author_display_name'], 'Sam')
+        self.assertEqual(records[0]['pushes_exaggeration'], 1)
+        self.assertNotIn('email', records[0])
+        self.assertNotIn('password_hash', records[0])
+        reputation = self.call('GET', f'/api/reviewers/{self.peer["id"]}').json
+        self.assertEqual((reputation['total'], reputation['specific_total'], reputation['applied']), (0, 0, 0))
+        self.assertEqual(self.call('DELETE', cp + '/rating').status_code, 200)
+        self.assertEqual(self.call('GET', path + '/ratings').json, {})
+        self.assertEqual(self.call('DELETE', cp, user=self.peer).status_code, 200)
+        self.assertEqual(self.call('GET', path + '/comments').json, [])
+        self.assertEqual(self.call('DELETE', path).status_code, 200)
+        self.assertEqual(self.call('GET', path).status_code, 404)
+
+    def test_owner_cannot_rate_their_own_followup(self):
+        resume = self.resume()
+        result = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': 'My follow-up'})
+        cp = f'/api/comments/{result.json["id"]}'
+        self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}).status_code, 403)
+        self.assertEqual(self.call('PUT', cp + '/exaggeration', {'flagged': 1}).status_code, 403)
+
+    def test_bad_json_and_body_limits_are_rejected_without_server_errors(self):
+        for payload in ([], None, 'text', {'content': []}):
+            self.assertEqual(self.call('POST', '/api/resumes', payload).status_code in (400, 415), True)
+        response = self.call('POST', '/api/resumes', {**self.fields, 'content': 'x' * 270000})
+        self.assertEqual(response.status_code, 413)

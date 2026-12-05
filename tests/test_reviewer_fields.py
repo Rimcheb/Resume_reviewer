@@ -35,16 +35,16 @@ class ReviewerFieldTests(unittest.TestCase):
 
     def test_aliases_rank_first_and_cards_say_so(self):
         page = self.client.get('/resumes').get_data(as_text=True)
-        cards = re.findall(r'<h3><a [^>]*>([^<]*) #\d+</a></h3>(.*?)</', page, re.S)
-        self.assertEqual({title for title, _ in cards[:2]}, {'SWE', 'Software Engineering intern'})  # both ahead of 8 newer Research ones
+        titles = re.findall(r'<h3><a [^>]*>([^<]*)</a></h3>', page)
+        self.assertEqual(set(titles[:2]), {'SWE', 'Software Engineering intern'})  # both ahead of 8 newer Research ones
         self.assertEqual(page.count('In your fields</span>'), 2)
         self.assertIn('Outside your fields</span>', page)
         self.assertIn('Your résumé</span>', page)
 
     def test_filter_and_label_agree(self):
         page = self.client.get('/resumes?field=Software+engineering').get_data(as_text=True)
-        self.assertIn('Software Engineering intern #', page)
-        self.assertIn('SWE #', page)
+        self.assertIn('>Software Engineering intern</a>', page)
+        self.assertIn('>SWE</a>', page)
 
 
 if __name__ == '__main__':

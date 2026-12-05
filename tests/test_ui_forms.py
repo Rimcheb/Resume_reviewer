@@ -77,7 +77,7 @@ class UIFormTests(unittest.TestCase):
         fields = page.forms['/resumes']['choices']['target_field']
         self.assertIn('Software engineering', fields)
         response = self.submit_form(page, '/resumes', {
-            'target_field': 'Software engineering', 'resume': 'Built a scheduling tool.',
+            'input_mode': 'paste', 'target_field': 'Software engineering', 'resume': 'Built a scheduling tool.',
             'feedback_request': 'Check clarity.',
         })
         self.assertEqual(response.status_code, 303)
@@ -101,7 +101,8 @@ class UIFormTests(unittest.TestCase):
             session['user_id'] = owner['id']
         owner_page = self.page(path)
         self.assertIn(path + '/edit', owner_page.links)
-        self.assertIn(path + '/delete', owner_page.forms)
+        self.assertIn(path + '/delete', owner_page.links)
+        self.assertIn(path + '/delete', self.page(path + '/delete').forms)
         self.assertNotIn(comment_path + '/edit', owner_page.links)
         rating = owner_page.forms[comment_path + '/rating']['fields']
         self.assertEqual(self.client.post(comment_path + '/rating', data={**rating, 'helpful': '1'}).status_code, 303)
@@ -109,10 +110,12 @@ class UIFormTests(unittest.TestCase):
             session['user_id'] = peer['id']
         peer_page = self.page(path)
         self.assertNotIn(path + '/edit', peer_page.links)
-        self.assertNotIn(path + '/delete', peer_page.forms)
+        self.assertNotIn(path + '/delete', peer_page.links)
+        self.assertEqual(self.client.get(path + '/delete').status_code, 403)
         self.assertNotIn(comment_path + '/rating', peer_page.forms)
         self.assertIn(comment_path + '/edit', peer_page.links)
-        self.assertIn(comment_path + '/delete', peer_page.forms)
+        self.assertIn(comment_path + '/delete', peer_page.links)
+        self.assertIn(comment_path + '/delete', self.page(comment_path + '/delete').forms)
         response = self.submit_form(self.page(comment_path + '/edit'), comment_path + '/edit',
                                     {'comment': 'Explain the project outcome.'})
         self.assertEqual(response.status_code, 303)

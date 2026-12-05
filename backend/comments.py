@@ -154,6 +154,8 @@ def create(resume_id):
     line_text = resume_lines(resume)[line_number - 1] if line_number else None
     comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
                                       line_number=line_number, line_text=line_text)
+    if comment is None:
+        abort(400, "This review was already submitted. Reopen the résumé to start another review.")
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 
@@ -194,6 +196,24 @@ def edit(comment_id):
                            content=content or "", error=error, comment_limit=COMMENT_LIMIT,
                            sections=SECTIONS if structured else None,
                            section_limit=SECTION_LIMIT, values=values), status
+
+
+@bp.get("/comments/<int:comment_id>/delete")
+@login_required
+def confirm_delete(comment_id):
+    """Show the comment author a confirmation page for their comment."""
+    comment = database.get_comment_by_id(comment_id)
+    if comment is None:
+        abort(404)
+    require_owner(comment["author_id"])
+    return render_template(
+        "confirm_delete.html",
+        label="Delete comment",
+        message="This will permanently delete your comment.",
+        delete_url=url_for("comments.delete", comment_id=comment_id),
+        cancel_url=url_for("resumes.detail", resume_id=comment["resume_id"],
+                           _anchor=f"comment-{comment_id}"),
+    )
 
 
 @bp.post("/comments/<int:comment_id>/delete")
