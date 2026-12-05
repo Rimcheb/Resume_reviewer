@@ -36,8 +36,16 @@ input:not([type="hidden"]), textarea {
     resize: vertical;
 }
 
+textarea::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+
 /* Keep keyboard focus visible against the input background. */
-input:not([type="hidden"]):focus-visible, textarea:focus-visible {
+input:not([type="hidden"]):focus-visible,
+select:focus-visible,
+textarea:focus,
+button:focus-visible {
     border-color: var(--color-focus-border);
     outline: 2px solid var(--color-focus-border);
     outline-offset: 2px;
@@ -174,6 +182,12 @@ button:disabled {
     .container {
         margin: 20px auto;
         padding: var(--space-4);
+        overflow-wrap: anywhere;
+    }
+
+    form,
+    .resume-review .resume-text {
+        padding: var(--space-4);
     }
 }
 
@@ -220,4 +234,21 @@ button:disabled {
 .main-nav a:focus-visible, .main-nav button:focus-visible {
     outline: 3px solid var(--color-text);
     outline-offset: var(--space-1);
+}
+
+/* Side-by-side review comparison: one column per reviewer, stacking on phones. */
+.resume-review .compare-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-3);
+}
+
+.resume-review .compare-cell .note {
+    margin: 0 0 var(--space-1);
+}
+
+@media (min-width: 900px) {
+    .resume-review .compare-section {
+        grid-column: 1 / -1;
+    }
 }

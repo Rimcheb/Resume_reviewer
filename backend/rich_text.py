@@ -1,6 +1,8 @@
 """Sanitize supported résumé formatting and distinguish it from legacy text."""
 
+import html
 from html.parser import HTMLParser
+import re
 import unicodedata
 import nh3
 from markupsafe import Markup, escape
@@ -47,6 +49,33 @@ def prepare_content(value, content_format):
     if not meaningful or len(text) > TEXT_LIMIT or len(cleaned) > HTML_LIMIT:
         raise ValueError('Enter resume text with 1 to 20,000 characters.')
     return cleaned
+
+
+def redact_formatted(cleaned, pattern, replacement):
+    """Apply a contact pattern to visible text while keeping its sanitized tags in place."""
+    # The sanitizer permits only known tags and preset classes. Literal angle
+    # brackets in the user's text are escaped, so tags and text alternate here.
+    parts = re.split(r'(<[^>]+>)', cleaned)
+    visible = []
+    text_ranges = []
+    for index, part in enumerate(parts):
+        if index % 2 == 0:
+            start = len(visible)
+            visible.extend(html.unescape(part))
+            text_ranges.append((index, start, len(visible)))
+        elif part.strip('</>') in ('p', 'br', 'h1', 'h2', 'h3', 'ul', 'ol', 'li'):
+            visible.append('\n')
+
+    # Keep every character's position until all matches have been replaced.
+    # A contact split by inline formatting gets one marker, in its first text node.
+    for match in pattern.finditer(''.join(visible)):
+        start, end = match.span()
+        visible[start] = replacement
+        for position in range(start + 1, end):
+            visible[position] = ''
+    for index, start, end in text_ranges:
+        parts[index] = html.escape(''.join(visible[start:end]), quote=False)
+    return ''.join(parts)
 
 
 def render_content(value, content_format):

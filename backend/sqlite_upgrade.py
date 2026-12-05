@@ -88,6 +88,16 @@ def upgrade_db(backup_path):
                 target = foreign_key.column
                 definition += f" REFERENCES {target.table.name}({target.name})"
             connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
+        if "review_credits" not in tables:  # existing peer reviews earn their credit
+            connection.exec_driver_sql(
+                "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
+                " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
+                " AND c.is_deleted = 0 AND c.parent_id IS NULL"
+            )
+        if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
+            connection.exec_driver_sql(
+                "UPDATE users SET resumes_posted = (SELECT count(*) FROM resumes WHERE user_id = users.id)"
+            )
         for index in indexes:
             index.create(connection)
         # Only today's text is known. Older comments keep a NULL revision_id.

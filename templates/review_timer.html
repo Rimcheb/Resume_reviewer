@@ -1,0 +1,7 @@
+{# Review countdown; the server enforces the minimum too (comments.create). #}
+{% if elapsed is defined and elapsed is not none %}
+<p id="review-timer" class="note" aria-live="polite"
+   data-elapsed="{{ elapsed }}" data-min="{{ min_review }}" data-target="{{ target_review }}">
+    Reviews need at least {{ min_review // 60 }} minutes; aim for about {{ target_review // 60 }}.</p>
+<script src="{{ url_for('static', filename='review_timer.js') }}" defer></script>
+{% endif %}
