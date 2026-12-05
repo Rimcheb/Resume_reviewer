@@ -1,6 +1,8 @@
 """Validate resume submissions and serve pages for authenticated members."""
 
 from io import BytesIO
+import re
+import time
 from urllib.parse import urlsplit, parse_qs
 import zipfile
 
@@ -10,7 +12,8 @@ from pypdf import PdfReader
 
 from backend import database
 from backend.auth import login_required
-from backend.comments import COMMENT_LIMIT
+from backend.comments import (COMMENT_LIMIT, DEEP_REVIEW_SECONDS, SECTION_LIMIT, SECTIONS,
+                              review_sections, review_started, timer_context)
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import require_owner
@@ -21,6 +24,26 @@ RESUME_LIMIT = 20000
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
+
+# Bounded repeats (RFC length limits) keep matching linear on 20,000-character input.
+EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")
+# (555) 123-4567, 555.123.4567, +1 555 123 4567, + then 3-6 digit groups (+44 20 7946 0958),
+# or compact +442079460958. Separators never include a line break, so a date range on the
+# next line is kept; fixed group sizes keep "2019 - 2023" after a number on the same line.
+PHONE = re.compile(
+    r"(?:\+\d{1,3}[ \t.-]?)?\(?\b\d{3}\)?[ \t.-]?\d{3}[ \t.-]?\d{4}\b"
+    r"|\+\d{1,3}(?:[ \t.-]\d{2,4}){2,5}\b"
+    r"|\+\d{8,15}\b"
+)
+
+
+def redact(text):
+    """Replace emails and phone numbers before anything is saved.
+
+    ponytail: regex only. Names are not detected, and an international number
+    written right before a year can absorb that year. Use a PII library if that matters.
+    """
+    return PHONE.sub("[phone]", EMAIL.sub("[email]", text))
 
 
 def submission_error(content, target_field, feedback_request):
@@ -81,6 +104,21 @@ def submitted_content():
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
 
 
+def resumes_allowed(user_id):
+    """How many more resumes this member may post: 1 free, then 1 per review given.
+
+    Survey: most people would give one review per review received, and about 50
+    reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
+    ponytail: extra reviews only bank more posts; priority matching for them can come later.
+    """
+    balance = database.review_balance(user_id)
+    return max(0, balance["given"] + 1 - balance["posted"])
+
+
+NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
+               "more of your own. Use Browse resumes above to find one.")
+
+
 def submission_form(content="", target_field="", feedback_request="", error=None, resume=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
@@ -94,6 +132,8 @@ def submission_form(content="", target_field="", feedback_request="", error=None
 @login_required
 def new():
     """Show the existing submission form with a privacy explanation."""
+    if resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
     return submission_form()
 
 
@@ -101,6 +141,8 @@ def new():
 @login_required
 def create():
     """Save text under the signed-in user's ID and open its detail page."""
+    if resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
     content = submitted_content()
     target_field = normalize_field(request.form.get("target_field", "")) or ""
     feedback_request = request.form.get("feedback_request", "")
@@ -110,7 +152,7 @@ def create():
     if error is not None:
         return submission_form(content, target_field, feedback_request, error), 400
     resume = database.create_resume(
-        g.user["id"], content, target_field.strip(), feedback_request
+        g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request)
     )
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
@@ -123,9 +165,19 @@ def detail(resume_id):
     if resume is None:
         abort(404)
     comments = database.list_comments(resume_id)
-    return render_template("view_resume.html", resume=resume, comments=comments,
+    elapsed = None
+    if g.user["id"] != resume["user_id"]:
+        elapsed = int(time.time()) - review_started(resume_id)
+    # Peer reviews still in template shape, for the side-by-side comparison.
+    reviews = []
+    for comment in comments:
+        parts = review_sections(comment["content"])
+        if parts is not None and comment["author_id"] != resume["user_id"]:
+            reviews.append({"comment": comment, "parts": parts})
+    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
-                           comment_limit=COMMENT_LIMIT, **list_return_context())
+                           comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+                           deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
 
 
 @bp.route("/resumes/<int:resume_id>/edit", methods=["GET", "POST"])
@@ -145,7 +197,8 @@ def edit(resume_id):
         error = submission_error(content, target_field, feedback_request)
         if error is not None:
             return submission_form(content, target_field, feedback_request, error, resume), 400
-        changed = database.update_resume(resume_id, content, target_field.strip(), feedback_request)
+        changed = database.update_resume(resume_id, redact(content), redact(target_field.strip()),
+                                         redact(feedback_request))
         if not changed:
             abort(404)
         flash("Resume updated. Existing comments were kept.")
