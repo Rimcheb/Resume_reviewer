@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
-from backend.permissions import require_owner
+from backend.permissions import require_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
 
 
@@ -25,10 +25,31 @@ def json_fields(*names):
     return [data[name] for name in names]
 
 
+def resume_fields():
+    """Validate the text fields and distinguish an omitted audience from a public one."""
+    data = request.get_json()
+    if not isinstance(data, dict):
+        abort(400)
+    fields = data.copy()
+    privacy = {}
+    if "share_token" in fields:
+        token = fields.pop("share_token")
+        if token is not None and (not isinstance(token, str) or not 1 <= len(token) <= 64 or "," in token):
+            abort(400)
+        privacy["share_token"] = token
+    if set(fields) != {"content", "target_field", "feedback_request"} or not all(isinstance(v, str) for v in fields.values()):
+        abort(400)
+    content, field, feedback = fields["content"], fields["target_field"], fields["feedback_request"]
+    if submission_error(content, field, feedback):
+        abort(400)
+    return redact(content), field, redact(feedback), privacy
+
+
 def existing_resume(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    require_viewer(resume)
     return resume
 
 
@@ -87,6 +108,7 @@ def create_app(config=None):
             user_id = int(request.headers.get("X-User-ID", ""))
         except ValueError:
             abort(401)
+        g.share_tokens = request.headers.get("X-Share-Tokens", "").split(",")
         g.user = database.get_user_by_id(user_id)
         if g.user is None:
             abort(401)
@@ -111,13 +133,10 @@ def create_app(config=None):
     @app.route("/api/resumes", methods=["GET", "POST"])
     def resumes():
         if request.method == "POST":
-            fields = json_fields("content", "target_field", "feedback_request")
-            if submission_error(*fields):
-                abort(400)
+            content, field, feedback, privacy = resume_fields()
             if resumes_allowed(g.user["id"]) == 0:
                 abort(403)
-            content, field, feedback = fields
-            return jsonify(database.create_resume(g.user["id"], redact(content), field, redact(feedback))), 201
+            return jsonify(database.create_resume(g.user["id"], content, field, feedback, **privacy)), 201
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -141,11 +160,16 @@ def create_app(config=None):
         require_owner(record["user_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_resume(resume_id)}
-        fields = json_fields("content", "target_field", "feedback_request")
-        if submission_error(*fields):
-            abort(400)
-        content, field, feedback = fields
-        return {"changed": database.update_resume(resume_id, redact(content), field, redact(feedback))}
+        content, field, feedback, privacy = resume_fields()
+        return {"changed": database.update_resume(resume_id, content, field, feedback, **privacy)}
+
+    @app.post("/api/shared-resume")
+    def shared_resume():
+        token, = json_fields("token")
+        record = database.get_resume_by_token(token) if 0 < len(token) <= 64 else None
+        if record is None:
+            abort(404)
+        return jsonify(record)
 
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
@@ -174,10 +198,13 @@ def create_app(config=None):
     def comment(comment_id):
         record = existing_comment(comment_id)
         if request.method == "GET":
+            if record["author_id"] != g.user["id"]:
+                existing_resume(record["resume_id"])
             return jsonify(record)
         require_owner(record["author_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_comment(comment_id)}
+        existing_resume(record["resume_id"])
         content, = json_fields("content")
         if comment_error(content):
             abort(400)

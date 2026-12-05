@@ -8,6 +8,18 @@
         <h1>{{ resume.target_field or "Review Resume" }}</h1>
         <p>Submitted <time title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
         <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>
+        {% if resume.share_token %}
+        <p>Private: hidden from Browse.</p>
+        {% if g.user.id == resume.user_id %}
+        <label for="share-link">Share link (send it to people you want feedback from)</label>
+        <input id="share-link" readonly value="{{ url_for('resumes.shared', token=resume.share_token, _external=True) }}">
+        <form method="post" action="{{ url_for('resumes.replace_share_link', resume_id=resume.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">Replace link</button>
+            <span class="note">Stays private; people with the old link lose access.</span>
+        </form>
+        {% endif %}
+        {% endif %}
     </div></header>
 
     <div class="review-grid">
@@ -133,7 +145,7 @@
             <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
             <textarea id="comment" name="comment" rows="6" maxlength="{{ comment_limit }}" required
                 aria-describedby="comment-instructions comment-limit"></textarea>
-            <p id="comment-limit" class="note">Up to {{ comment_limit }} characters. All authenticated members can read comments.</p>
+            <p id="comment-limit" class="note">Up to {{ comment_limit }} characters. {% if resume.share_token %}Only the owner and signed-in people who have the share link can read comments.{% else %}All signed-in members can read comments.{% endif %}</p>
             <button type="submit">Post follow-up</button>
         </form>
         {% else %}
@@ -143,7 +155,7 @@
             <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
             {% with line_required=True %}{% include "line_field.html" %}{% endwith %}
             {% include "review_sections.html" %}
-            <p class="note">All authenticated members can read reviews.</p>
+            <p class="note">{% if resume.share_token %}Only the owner and signed-in people who have the share link can read reviews.{% else %}All signed-in members can read reviews.{% endif %}</p>
             {% include "review_timer.html" %}
             <button type="submit"{% if locked %} disabled{% endif %}>Post review</button>
         </form>

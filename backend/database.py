@@ -34,11 +34,16 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None):
     """Save validated submission fields and return a plain resume record."""
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request
+        user_id, content, target_field, feedback_request, share_token
     )
+
+
+def get_resume_by_token(share_token):
+    """Return the private resume with this share token, or None."""
+    return current_app.extensions["feedback"].get_resume_by_token(share_token)
 
 
 def get_resume_by_id(resume_id):
@@ -70,9 +75,14 @@ def get_comment_by_id(comment_id):
     return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
-def update_resume(resume_id, content, target_field, feedback_request):
-    """Update validated fields after an ownership check; return False if missing."""
-    return current_app.extensions["feedback"].update_resume(resume_id, content, target_field, feedback_request)
+def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+    """Update validated fields after an ownership check.
+
+    share_token is left as it is unless given: a token makes the resume private, None public.
+    """
+    return current_app.extensions["feedback"].update_resume(
+        resume_id, content, target_field, feedback_request, share_token
+    )
 
 
 def start_review(resume_id, reviewer_id, now):

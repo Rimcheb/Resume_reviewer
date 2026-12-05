@@ -8,7 +8,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from backend import database
 from backend.auth import login_required
-from backend.permissions import require_owner
+from backend.permissions import require_owner, require_viewer
 
 bp = Blueprint("comments", __name__)
 COMMENT_LIMIT = 5000
@@ -124,6 +124,7 @@ def create(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    require_viewer(resume)
     is_owner = resume["user_id"] == g.user["id"]
     spent = None
     line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
@@ -168,6 +169,7 @@ def edit(comment_id):
     resume = database.get_resume_by_id(comment["resume_id"])
     if resume is None:
         abort(404)
+    require_viewer(resume)  # lost access to a private resume: can still delete, not edit
     content = comment["content"]
     # A template review stays a template review; owner follow-ups and older comments stay free text.
     values = review_sections(content) if comment["author_id"] != resume["user_id"] else None

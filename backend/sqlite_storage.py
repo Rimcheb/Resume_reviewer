@@ -169,15 +169,16 @@ def resume_data(resume, has_peer_feedback=False):
         "created_at": utc_timestamp(resume.created_at),
         "target_field": resume.target_field,
         "feedback_request": resume.feedback_request,
+        "share_token": resume.share_token,
         "has_peer_feedback": has_peer_feedback,
     }
 
 
-def create_resume(user_id, content, target_field, feedback_request):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None):
     """Save one resume and roll back if any database operation fails."""
     db = get_db()
     resume = Resume(user_id=user_id, content=content, target_field=target_field,
-                    feedback_request=feedback_request)
+                    feedback_request=feedback_request, share_token=share_token)
     try:
         db.add(resume)
         db.flush()
@@ -209,6 +210,15 @@ def get_resume_by_id(resume_id):
     return resume_data(resume, has_peer_feedback)
 
 
+def get_resume_by_token(share_token):
+    """Find a private resume by its share link token."""
+    row = get_db().execute(resume_query().where(Resume.share_token == share_token)).first()
+    if row is None:
+        return None
+    resume, has_peer_feedback = row
+    return resume_data(resume, has_peer_feedback)
+
+
 def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
     """Filter, order, and limit rows in SQL; resumes in preferred_fields come first."""
     query = resume_query()
@@ -216,6 +226,8 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
              else func.canonical_field(Resume.target_field))
     if user_id is not None:
         query = query.where(Resume.user_id == user_id)
+    else:
+        query = query.where(Resume.share_token.is_(None))  # private resumes stay off the feed
     if target_field:
         category = normalize_field(target_field)
         if category is None:
@@ -287,8 +299,11 @@ def get_comment_by_id(comment_id):
     return comment_data(get_db().get(Comment, comment_id))
 
 
-def update_resume(resume_id, content, target_field, feedback_request):
-    """Change only the editable fields, keeping ownership, creation time, and comments."""
+def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+    """Change only the editable fields, keeping ownership, creation time, and comments.
+
+    Visibility changes only when share_token is passed explicitly (... means keep it).
+    """
     db = get_db()
     try:
         resume = db.get(Resume, resume_id)
@@ -297,6 +312,8 @@ def update_resume(resume_id, content, target_field, feedback_request):
         resume.content = content
         resume.target_field = target_field
         resume.feedback_request = feedback_request
+        if share_token is not ...:
+            resume.share_token = share_token
         db.commit()
     except Exception:
         db.rollback()
