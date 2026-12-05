@@ -8,8 +8,15 @@ from flask import current_app, Blueprint, abort, flash, g, redirect, render_temp
 
 from backend import database
 from backend.auth import login_required
-from backend.comments import (COMMENT_LIMIT, DEEP_REVIEW_SECONDS, SECTION_LIMIT, SECTIONS,
-                              review_sections, review_started, timer_context)
+from backend.comments import (
+    COMMENT_LIMIT,
+    DEEP_REVIEW_SECONDS,
+    SECTION_LIMIT,
+    SECTIONS,
+    review_sections,
+    review_started,
+    timer_context,
+)
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import require_owner
