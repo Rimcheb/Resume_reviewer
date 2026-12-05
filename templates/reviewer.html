@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ display_name }} feedback | Resume Reviewer{% endblock %}
+{% block page_class %} submit-page{% endblock %}
 {% block content %}
-<h2>{{ display_name }} feedback</h2>
+<header class="page-heading"><div><h1>{{ display_name }} feedback</h1></div></header>
+<section class="card editor" aria-label="Reviewer helpfulness">
 <p class="note">Reviewer #{{ user_id }} · Display names are chosen by users and are not verified or unique.</p>
 <table>
     <tr><th scope="row">Helpful</th>
@@ -21,4 +23,5 @@
     Unrated comments and self-comments do not count.</p>
 <p>On time is claimed reviews posted by their 48-hour deadline, out of all claims that were finished or missed.</p>
 <p><a href="{{ url_for('resumes.feed') }}">Browse resumes</a></p>
+</section>
 {% endblock %}
