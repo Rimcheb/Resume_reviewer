@@ -63,10 +63,10 @@ MAX_DOCX_UNZIPPED = 10 * 1024 * 1024
 MAX_PAGE_CONTENT = 1024 * 1024  # a text-heavy resume page is well under 100 KB
 
 
-def file_text(upload):
+def file_text(raw, filename):
     """Extract plain text, checking page and unpacked-size limits before parsing."""
-    data = BytesIO(upload.read())
-    name = upload.filename.lower()
+    data = BytesIO(raw)
+    name = filename.lower()
     if name.endswith(".pdf"):
         reader = PdfReader(data)
         if len(reader.pages) > MAX_PDF_PAGES:
@@ -96,8 +96,11 @@ def submitted_content():
     upload = request.files.get("resume_file")
     if upload is None or not upload.filename:
         return request.form.get("resume", "")
+    raw = upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        abort(413)
     try:
-        return file_text(upload)
+        return file_text(raw, upload.filename)
     except Exception:  # pypdf and python-docx raise many error types for corrupt or encrypted files
         return None
 
