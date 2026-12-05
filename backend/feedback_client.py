@@ -1,0 +1,109 @@
+"""Call the internal feedback service while keeping the existing web views."""
+
+import json
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from flask import abort, g
+
+
+class FeedbackUnavailable(Exception):
+    """The web app could not complete a request to its feedback service."""
+
+
+class FeedbackClient:
+    """Small JSON client; identity always comes from the authenticated web session."""
+
+    def __init__(self, url, key):
+        if not key:
+            raise RuntimeError("Set FEEDBACK_API_KEY when FEEDBACK_API_URL is configured.")
+        self.url = url.rstrip("/")
+        self.key = key
+
+    def request(self, method, path, data=None, missing_ok=False, health=False):
+        headers = {"Accept": "application/json"}
+        if not health:
+            user = getattr(g, "user", None)
+            if user is None:
+                abort(401)
+            headers.update(Authorization="Bearer " + self.key, **{"X-User-ID": str(user["id"])})
+        body = None if data is None else json.dumps(data).encode("utf-8")
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            with urlopen(Request(self.url + path, body, headers, method=method), timeout=5) as response:
+                return json.load(response)
+        except HTTPError as error:
+            status = error.code
+            error.close()
+            if status == 404 and missing_ok:
+                return None
+            if status in (400, 403, 404):
+                abort(status)
+            raise FeedbackUnavailable() from None
+        except (URLError, OSError, ValueError):
+            raise FeedbackUnavailable() from None
+
+    def is_ready(self):
+        try:
+            return self.request("GET", "/ready", health=True).get("status") == "ready"
+        except FeedbackUnavailable:
+            return False
+
+    def create_resume(self, user_id, content, target_field, feedback_request):
+        return self.request("POST", "/api/resumes", dict(
+            content=content, target_field=target_field, feedback_request=feedback_request))
+
+    def get_resume_by_id(self, resume_id):
+        return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
+
+    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0):
+        query = urlencode(dict(mine="1" if user_id is not None else "0",
+                               field=target_field, limit=limit, offset=offset))
+        return self.request("GET", "/api/resumes?" + query)
+
+    def update_resume(self, resume_id, content, target_field, feedback_request):
+        return self.request("PATCH", f"/api/resumes/{resume_id}", dict(
+            content=content, target_field=target_field, feedback_request=feedback_request))["changed"]
+
+    def delete_resume(self, resume_id):
+        return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
+
+    def create_comment(self, resume_id, author_id, content, review_seconds=None):
+        # The service reads its own review timer when it saves the comment.
+        return self.request("POST", f"/api/resumes/{resume_id}/comments", {"content": content})
+
+    def list_comments(self, resume_id):
+        return self.request("GET", f"/api/resumes/{resume_id}/comments")
+
+    def get_comment_by_id(self, comment_id):
+        return self.request("GET", f"/api/comments/{comment_id}", missing_ok=True)
+
+    def update_comment(self, comment_id, content):
+        return self.request("PATCH", f"/api/comments/{comment_id}", {"content": content})["changed"]
+
+    def delete_comment(self, comment_id):
+        return self.request("DELETE", f"/api/comments/{comment_id}")["changed"]
+
+    def flag_exaggeration(self, comment_id, flagged):
+        return self.request("PUT", f"/api/comments/{comment_id}/exaggeration", {"flagged": flagged})["changed"]
+
+    def save_rating(self, comment_id, rater_id, helpful):
+        self.request("PUT", f"/api/comments/{comment_id}/rating", {"helpful": helpful})
+
+    def save_specificity(self, comment_id, rater_id, specific):
+        return self.request("PUT", f"/api/comments/{comment_id}/specificity", {"specific": specific})["changed"]
+
+    def mark_applied(self, comment_id, applied):
+        return self.request("PUT", f"/api/comments/{comment_id}/applied", {"applied": applied})["changed"]
+
+    def delete_rating(self, comment_id, rater_id):
+        self.request("DELETE", f"/api/comments/{comment_id}/rating")
+
+    def list_ratings(self, resume_id):
+        ratings = self.request("GET", f"/api/resumes/{resume_id}/ratings")
+        return {int(comment_id): helpful for comment_id, helpful in ratings.items()}
+
+    def get_reputation(self, user_id):
+        return self.request("GET", f"/api/reviewers/{user_id}")

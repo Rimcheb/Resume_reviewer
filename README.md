@@ -45,6 +45,11 @@ Then open **http://127.0.0.1:5001** and register an account.
 - `COOKIE_SECURE=false` is for local `http://` only. Keep the default (secure cookies) on a real HTTPS host.
 - See [.env.example](.env.example) for all settings, including `DATABASE_PATH`.
 
+### Or run it with Docker
+
+With Docker Desktop running, the app, a feedback API and a Postgres database start as three
+services. See [DOCKER.md](DOCKER.md) for first-run setup, backup and restore.
+
 ## What it does
 
 Resume Reviewer is a free peer-review site. You post your résumé, say which field you're
