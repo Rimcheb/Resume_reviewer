@@ -29,6 +29,11 @@ The Quill integration must replace the textarea, initialize it using the stored
 format, preserve existing plain-text content as text, and update the form payload.
 The backend flag may be enabled through application config only after integration.
 
+Plain text, uploads and formatted résumés use the same contact patterns. In
+formatted text a match may cross inline tags. Paragraphs, headings, list items
+and line breaks separate passages. Keep the flag off until the Quill integration
+and line references have been verified with the text that reviewers actually see.
+
 ## Database deployment
 
 Schema version 4 adds resumes.content_format with default plain. Before upgrade,

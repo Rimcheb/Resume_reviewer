@@ -40,6 +40,38 @@ class RevisionTests(unittest.TestCase):
         self.assertNotIn('Changed résumé', old)
         self.assertNotIn('Post comment', old)
 
+    def test_peer_review_from_open_form_links_to_text_seen_before_owner_edit(self):
+        peer = self.app.test_client()
+        with peer.session_transaction() as session:
+            session['user_id'] = self.peer['id']
+        url = f'/resumes/{self.resume["id"]}'
+        form = peer.get(url).get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
+        viewed = re.search(r'name="revision_id" value="(\d+)"', form).group(1)
+
+        edit_form = self.client.get(url + '/edit').get_data(as_text=True)
+        owner_token = re.search(r'name="csrf_token" value="([^"]+)"', edit_form).group(1)
+        edit = self.client.post(url + '/edit', data={'csrf_token': owner_token,
+            'resume': 'New résumé text', 'target_field': 'Research', 'feedback_request': 'New context'})
+        self.assertEqual(edit.status_code, 303)
+        answers = {'csrf_token': token, 'revision_id': viewed, 'clarity': 'Clear',
+                   'formatting': 'Easy to scan', 'role_fit': 'Relevant', 'top_changes': 'Add a date'}
+        with patch('backend.comments.review_seconds', return_value=600):
+            posted = peer.post(url + '/comments', data=answers)
+        self.assertEqual(posted.status_code, 303)
+        page = peer.get(posted.location).get_data(as_text=True)
+        self.assertIn('New résumé text', page)
+        self.assertIn('This feedback refers to an earlier version.', page)
+        link = re.search(r'href="([^"]+)">View reviewed version</a>', page).group(1)
+        self.assertEqual(link, url + '/revisions/' + viewed)
+        old = peer.get(link).get_data(as_text=True)
+        self.assertIn('Resume text', old)
+        self.assertNotIn('New résumé text', old)
+        with self.app.app_context():
+            review = database.list_comments(self.resume['id'])[-1]
+            self.assertEqual(review['review_seconds'], 600)
+            self.assertEqual(review['revision_id'], int(viewed))
+
     def test_noop_edits_do_not_create_versions_and_context_changes_do(self):
         with self.app.app_context():
             original = database.get_current_revision(self.resume['id'])
@@ -74,7 +106,7 @@ class RevisionTests(unittest.TestCase):
     def test_deletion_removes_versions_and_comment_associations(self):
         with self.app.app_context():
             viewed = database.get_current_revision(self.resume['id'])['id']
-            database.create_comment(self.resume['id'], self.peer['id'], 'Feedback', viewed)
+            database.create_comment(self.resume['id'], self.peer['id'], 'Feedback', revision_id=viewed)
             self.assertTrue(database.delete_resume(self.resume['id']))
             self.assertIsNone(database.get_revision(self.resume['id'], viewed))
             self.assertEqual(database.list_comments(self.resume['id']), [])

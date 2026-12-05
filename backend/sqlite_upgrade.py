@@ -87,6 +87,15 @@ def upgrade_db(backup_path):
                 # SQLite needs the reference inline when adding a column.
                 definition += " REFERENCES resume_revisions(id)"
             connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
+        if "review_credits" not in tables:  # existing peer reviews earn their credit
+            connection.exec_driver_sql(
+                "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
+                " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
+            )
+        if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
+            connection.exec_driver_sql(
+                "UPDATE users SET resumes_posted = (SELECT count(*) FROM resumes WHERE user_id = users.id)"
+            )
         for index in indexes:
             index.create(connection)
         # Only today's text is known. Older comments keep a NULL revision_id.
