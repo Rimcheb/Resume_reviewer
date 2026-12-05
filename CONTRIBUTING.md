@@ -22,6 +22,10 @@ This document describes how our team works together in this repository. Please r
 7. Address every review comment before merging, whether it came from a person or an automated tool. Either make the change, or reply explaining why you're keeping it as it is.
 8. Use **Squash and merge** to keep the history of `main` clean.
 
+Check the **Python tests** result before merging. If the branch includes a
+Dockerfile, also check **Docker build**. See [the CI guide](docs/CI.md) for what
+runs automatically and how to investigate failures.
+
 Branch protection on `main` enforces rules 5 and 6: merging requires one approval, and approvals are automatically dismissed when new commits are pushed.
 
 ## Reviewing
