@@ -100,7 +100,8 @@ def user_data(user):
         return None
     return {"id": user.id, "email": user.email, "password_hash": user.password_hash,
             "display_name": user.display_name or "Reviewer",
-            "review_fields": [field for field in user.review_fields.split("\n") if field]}
+            "review_fields": [field for field in user.review_fields.split("\n") if field],
+            "expertise_bio": user.expertise_bio}
 
 
 def get_user_by_email(email):
@@ -625,3 +626,18 @@ def get_revision(resume_id, revision_id):
         ResumeRevision.id == revision_id, ResumeRevision.resume_id == resume_id,
     )
     return revision_data(get_db().scalar(query))
+
+
+def update_expertise_bio(user_id, bio):
+    """Save the authenticated member's plain-text expertise bio atomically."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.expertise_bio = bio
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return True

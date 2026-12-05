@@ -160,3 +160,8 @@ def get_current_revision(resume_id):
 def get_revision(resume_id, revision_id):
     """Return a historical snapshot scoped to the specified résumé."""
     return current_app.extensions["storage"].get_revision(resume_id, revision_id)
+
+
+def update_expertise_bio(user_id, bio):
+    """Save a validated plain-text bio for the authenticated member."""
+    return current_app.extensions["storage"].update_expertise_bio(user_id, bio)
