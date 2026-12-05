@@ -94,8 +94,12 @@ def submitted_content():
     The file is only read in memory. Only the extracted text is saved, never the file.
     """
     upload = request.files.get("resume_file")
-    if upload is None or not upload.filename:
-        return request.form.get("resume", "")
+    mode = request.form.get("input_mode")
+    has_file = upload is not None and bool(upload.filename)
+    if mode == "upload" and not has_file:
+        return None  # upload chosen but no file: don't post the hidden pasted text
+    if mode == "paste" or not has_file:
+        return request.form.get("resume", "")  # a file left behind after switching to paste is ignored
     try:
         return file_text(upload)
     except Exception:  # pypdf and python-docx raise many error types for corrupt or encrypted files
@@ -103,7 +107,14 @@ def submitted_content():
 
 
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
+NO_FILE = "Choose a PDF or Word file to upload, or switch to Paste text."
 TOO_BIG = f"File too big. Upload something under {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, or paste the text instead."
+
+
+def upload_error():
+    """Say whether the file was missing or unreadable."""
+    upload = request.files.get("resume_file")
+    return UNREADABLE_FILE if upload is not None and upload.filename else NO_FILE
 
 
 def resumes_allowed(user_id):
@@ -150,7 +161,7 @@ def create():
     target_field = normalize_field(request.form.get("target_field", "")) or ""
     feedback_request = request.form.get("feedback_request", "")
     if content is None:
-        return submission_form(request.form.get("resume", ""), target_field, feedback_request, UNREADABLE_FILE), 400
+        return submission_form(request.form.get("resume", ""), target_field, feedback_request, upload_error()), 400
     error = submission_error(content, target_field, feedback_request)
     if error is not None:
         return submission_form(content, target_field, feedback_request, error), 400
@@ -190,7 +201,7 @@ def edit(resume_id):
         target_field = normalize_field(request.form.get("target_field", "")) or ""
         feedback_request = request.form.get("feedback_request", "")
         if content is None:
-            return submission_form(request.form.get("resume", ""), target_field, feedback_request, UNREADABLE_FILE, resume), 400
+            return submission_form(request.form.get("resume", ""), target_field, feedback_request, upload_error(), resume), 400
         error = submission_error(content, target_field, feedback_request)
         if error is not None:
             return submission_form(content, target_field, feedback_request, error, resume), 400
