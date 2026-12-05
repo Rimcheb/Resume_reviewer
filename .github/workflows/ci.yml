@@ -87,5 +87,6 @@ jobs:
           docker compose exec -T db pg_dump -U resume -d resume_reviewer -Fc > "$RUNNER_TEMP/demo.dump"
           docker compose -p recovery up -d --wait db
           docker compose -p recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < "$RUNNER_TEMP/demo.dump"
+          docker compose -p recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
           APP_PORT=5002 docker compose -p recovery up -d --build --wait
           python3 scripts/check_services.py verify --url http://localhost:5002 --state "$RUNNER_TEMP/demo.json"

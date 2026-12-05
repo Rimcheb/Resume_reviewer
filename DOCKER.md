@@ -85,7 +85,7 @@ python3 scripts/check_services.py verify --state /tmp/resume-services-test.json
 Use a new state filename for a new test run. Add `--url http://localhost:5002`
 to `verify` when checking the restored copy.
 
-For a volume from an earlier version, follow the backup and restore steps below first. On the restored volume, run `docker compose run --rm web python -m flask --app app upgrade-postgres` and verify the saved discussion before upgrading the original. The two-account check waits five minutes for the review timer.
+The two-account check waits five minutes for the review timer.
 
 ## Back up and restore into another project
 
@@ -104,8 +104,11 @@ keeps the original database intact:
 ```sh
 docker compose -p resume-services-recovery up -d --wait db
 docker compose -p resume-services-recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < backups/before-recovery.dump
+docker compose -p resume-services-recovery run --rm --no-deps web python -m flask --app app upgrade-postgres
 APP_PORT=5002 docker compose -p resume-services-recovery up -d --wait
 ```
+
+The upgrade command runs against the restored copy before the app starts. Verify the saved discussion there before upgrading the original project.
 
 Do not initialize the recovery schema first. Restore into the fresh empty database;
 restoring over existing tables will fail and roll back. Open http://localhost:5002,
