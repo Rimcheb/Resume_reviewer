@@ -13,7 +13,7 @@ def csrf_error(error):
     return render_template("error.html", message="Please reload the form and try again."), 400
 
 
-UPLOAD_LIMIT = 2 * 1024 * 1024
+UPLOAD_LIMIT = resumes.MAX_UPLOAD_BYTES
 UPLOAD_ENDPOINTS = ("resumes.create", "resumes.edit")
 
 
@@ -23,13 +23,13 @@ def allow_uploads():
     Registered before CSRFProtect, whose own hook reads the form before any view runs.
     """
     if request.endpoint in UPLOAD_ENDPOINTS:
-        request.max_content_length = UPLOAD_LIMIT
+        request.max_content_length = UPLOAD_LIMIT + 256 * 1024  # Allow room for the other form fields.
 
 
 def too_large(error):
     """Explain a request over the body limit instead of showing a bare 413."""
     if request.endpoint in UPLOAD_ENDPOINTS:
-        message = "That file is too large. Upload a PDF or Word file under 2 MB, or paste the text."
+        message = resumes.TOO_BIG
     else:
         message = "That request is too large."
     return render_template("error.html", message=message), 413

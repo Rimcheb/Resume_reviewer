@@ -1,0 +1,52 @@
+"""#141: oversize files get a red "File too big" message, never the host's error page."""
+from io import BytesIO
+from unittest.mock import patch
+import re
+import unittest
+from backend import database
+from test_auth import AuthTests
+
+TOO_BIG = 'File too big. Upload something under 2 MB'
+
+
+class UploadLimitTests(unittest.TestCase):
+    setUp = AuthTests.setUp
+
+    def sign_in(self):
+        with self.app.app_context():
+            owner = database.create_user('owner@example.com', 'unused')
+        with self.client.session_transaction() as session:
+            session['user_id'] = owner['id']
+        return self.client.get('/resumes/new').get_data(as_text=True)
+
+    def test_form_carries_the_limit_and_a_hidden_red_message(self):
+        page = self.sign_in()
+        self.assertIn(f'data-max-bytes="{2 * 1024 * 1024}"', page)
+        self.assertRegex(page, r'id="file-too-big" class="message-error" role="alert" hidden>' + re.escape(TOO_BIG))
+        self.assertIn('upload_limit.js', page)
+
+    def test_file_size_is_checked_separately_from_the_form(self):
+        limit = 2 * 1024 * 1024
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.sign_in()).group(1)
+        with patch('backend.resumes.file_text', return_value='Resume text') as parse:
+            for size, status in ((limit + 1, 413), (limit, 303)):
+                with self.subTest(size=size):
+                    response = self.client.post('/resumes', data={
+                        'csrf_token': token, 'target_field': 'Research',
+                        'resume_file': (BytesIO(b'x' * size), 'resume.docx')})
+                    response.request.close()
+                    response.request.environ['wsgi.input'].close()
+                    self.assertEqual(response.status_code, status)
+            self.assertEqual(parse.call_count, 1)
+
+    def test_server_gives_the_same_red_message_when_a_big_file_gets_through(self):
+        token = re.search(r'name="csrf_token" value="([^"]+)"', self.sign_in()).group(1)
+        response = self.client.post('/resumes', data={
+            'csrf_token': token, 'target_field': 'Software engineering', 'resume': '',
+            'resume_file': (BytesIO(b'%PDF-' + b'x' * (3 * 1024 * 1024)), 'big.pdf')})
+        response.request.close()
+        response.request.environ['wsgi.input'].close()
+        self.assertEqual(response.status_code, 413)
+        page = response.get_data(as_text=True)
+        self.assertIn('class="message-error"', page)
+        self.assertIn(TOO_BIG, page)

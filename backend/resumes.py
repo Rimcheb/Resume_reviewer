@@ -66,15 +66,16 @@ def submission_error(content, target_field, feedback_request):
     return None
 
 
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_PDF_PAGES = 10
 MAX_DOCX_UNZIPPED = 10 * 1024 * 1024
 MAX_PAGE_CONTENT = 1024 * 1024  # a text-heavy resume page is well under 100 KB
 
 
-def file_text(upload):
+def file_text(raw, filename):
     """Extract plain text, checking page and unpacked-size limits before parsing."""
-    data = BytesIO(upload.read())
-    name = upload.filename.lower()
+    data = BytesIO(raw)
+    name = filename.lower()
     if name.endswith(".pdf"):
         reader = PdfReader(data)
         if len(reader.pages) > MAX_PDF_PAGES:
@@ -104,13 +105,17 @@ def submitted_content():
     upload = request.files.get("resume_file")
     if upload is None or not upload.filename:
         return request.form.get("resume", "")
+    raw = upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        abort(413)
     try:
-        return file_text(upload)
+        return file_text(raw, upload.filename)
     except Exception:  # pypdf and python-docx raise many error types for corrupt or encrypted files
         return None
 
 
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
+TOO_BIG = f"File too big. Upload something under {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, or paste the text instead."
 
 
 def resumes_allowed(user_id):
@@ -134,6 +139,7 @@ def submission_form(content="", target_field="", feedback_request="", error=None
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
+        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG,
     )
 
 
@@ -215,6 +221,23 @@ def edit(resume_id):
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
                            resume["feedback_request"], resume=resume)
+
+
+@bp.get("/resumes/<int:resume_id>/delete")
+@login_required
+def confirm_delete(resume_id):
+    """Show the owner what will be removed when they delete their resume."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_owner(resume["user_id"])
+    return render_template(
+        "confirm_delete.html",
+        label="Delete résumé",
+        message="Deleting this résumé will also delete all its comments.",
+        delete_url=url_for("resumes.delete", resume_id=resume_id),
+        cancel_url=url_for("resumes.detail", resume_id=resume_id),
+    )
 
 
 @bp.post("/resumes/<int:resume_id>/delete")
