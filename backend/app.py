@@ -23,7 +23,7 @@ def allow_uploads():
     Registered before CSRFProtect, whose own hook reads the form before any view runs.
     """
     if request.endpoint in UPLOAD_ENDPOINTS:
-        request.max_content_length = UPLOAD_LIMIT
+        request.max_content_length = UPLOAD_LIMIT + 256 * 1024  # Allow room for the other form fields.
 
 
 def too_large(error):
