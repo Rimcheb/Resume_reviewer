@@ -28,6 +28,8 @@ class Page(HTMLParser):
         elif tag == 'a':
             self.links.add(attrs.get('href'))
         elif self.current is not None:
+            if tag == 'input' and attrs.get('type') in ('radio', 'checkbox') and 'checked' not in attrs:
+                return
             if tag in ('input', 'textarea', 'select') and attrs.get('name'):
                 self.current['fields'][attrs['name']] = attrs.get('value', '')
             if tag == 'select':
