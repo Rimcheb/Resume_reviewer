@@ -25,7 +25,7 @@ class StorageTests(unittest.TestCase):
                 with app.extensions['database_engine'].begin() as connection:
                     self.assertEqual(
                         set(inspect(connection).get_table_names()),
-                        {'users', 'resumes', 'comments', 'comment_ratings'},
+                        {'users', 'resumes', 'comments', 'comment_ratings', 'review_credits', 'review_starts'},
                     )
                     self.assertEqual(connection.exec_driver_sql('SELECT count(*) FROM users').scalar(),1)
                     self.assertEqual(connection.exec_driver_sql('PRAGMA foreign_keys').scalar(),1)
