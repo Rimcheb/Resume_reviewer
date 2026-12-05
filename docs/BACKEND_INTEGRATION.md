@@ -1,7 +1,6 @@
 # Feedback backend integration
 
-This branch combines PR #119's profile/field-preference/alias/revision/reply stack
-with PR #118's upload-review extension. Imported text opens as an editable
+This change connects reviewer profiles, versioned feedback and replies to the upload-review flow on main. Imported text opens as an editable
 plain-text draft. Failed imports keep the draft's format. Only confirmed saves
 create résumé revision snapshots.
 
@@ -33,18 +32,4 @@ Run `python -m unittest discover -s tests -v` for the integrated feature tests,
 worker timeout, cleanup, capacity and protocol checks,
 platform-limit checks, a complete backed-up schema-v2-to-v7 upgrade preserving
 ratings and unknown old comment history, and HTML-to-imported-plain replacement
-with a snapshot created only on confirmed save. No extra schema migration beyond
-version 7 is introduced by this integration.
-
-## Remaining frontend and release work
-
-- Connect and end-to-end test Amira's Quill toolbar; HTML submission stays disabled
-  by default. Use docs/RICH_TEXT_CONTRACT.md.
-- Draft protection (#107) can initially be frontend-only. Cross-device drafts need
-  a separate agreed persistence scope; no server draft store is introduced here.
-- Preview (#108) is the next small PR, reusing the current safe renderer.
-- Review and merge dependency PRs in order; reconcile the parallel upload branch
-  before retargeting this integration. Keep issues open until their requirements
-  are merged and verified.
-- Verify Linux deployment resource limits, database backup/upgrade/rollback, and
-  public-site behavior in the release review. No production state was changed.
+with a snapshot created only on confirmed save. The integration uses schema version 7.

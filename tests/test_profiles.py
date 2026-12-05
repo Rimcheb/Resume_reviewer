@@ -57,11 +57,11 @@ class ProfileTests(unittest.TestCase):
             records = database.list_resumes(preferred_fields=['Software engineering'])
             self.assertEqual(records[0]['target_field'], 'SWE')
         page = self.client.get('/resumes').get_data(as_text=True)
-        self.assertIn('Résumés in your review fields appear first', page)
-        self.assertLess(page.index('SWE #'), page.index('Finance #'))
+        self.assertIn('Resumes in your fields', page)
+        self.assertLess(page.index('>SWE</a>'), page.index('>Finance</a>'))
         cards = re.findall(r"<article\b[^>]*>(.*?)</article>", page, re.S)
-        self.assertIn("In your fields", next(card for card in cards if "SWE #" in card))
-        self.assertIn("Outside your fields", next(card for card in cards if "Finance #" in card))
+        self.assertIn("In your fields", next(card for card in cards if ">SWE</a>" in card))
+        self.assertIn("Outside your fields", next(card for card in cards if ">Finance</a>" in card))
 
     def test_profiles_and_updates_require_login(self):
         anonymous = self.app.test_client()
