@@ -51,7 +51,8 @@ def register():
 
         if error is None:
             password_hash = generate_password_hash(password)
-            user = database.create_user(email, password_hash, display_name, review_fields=chosen_fields(request.form))
+            user = database.create_user(email, password_hash, display_name,
+                                        review_fields=chosen_fields(request.form))
             if user is None:
                 error = "That email is already registered."
                 status = 409
@@ -60,7 +61,8 @@ def register():
                 return redirect(url_for("auth.login"), code=303)
         if status == 200:
             status = 400
-    return render_template("register.html", email=email, display_name=display_name, error=error, fields=FIELDS, chosen=chosen_fields(request.form)), status
+    return render_template("register.html", email=email, display_name=display_name, error=error,
+                           fields=FIELDS, chosen=chosen_fields(request.form)), status
 
 
 @bp.before_app_request

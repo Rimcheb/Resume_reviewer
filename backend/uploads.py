@@ -8,6 +8,7 @@ import sys
 from threading import BoundedSemaphore
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+TOO_BIG = f"File too big. Upload something under {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, or paste the text instead."
 MAX_RESULT_BYTES = 160000
 PARSE_TIMEOUT_SECONDS = 10
 # Per web process; do not queue unlimited document parsers behind a busy server.
@@ -27,13 +28,17 @@ def extract_upload(upload):
     if suffix not in ('.pdf', '.docx'):
         return None
     raw = upload.read(MAX_UPLOAD_BYTES + 1)
-    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise UploadError(TOO_BIG, 413)
+    if not raw:
         return None
     if not _PARSER_SLOTS.acquire(blocking=False):
         raise UploadError('File import is busy. Try again shortly or paste your résumé text.', 503)
     try:
         python = sys.executable
-        env = {'PYTHONIOENCODING': 'utf-8', 'LANG': 'C.UTF-8'}
+        env = {'PYTHONIOENCODING': 'utf-8', 'LANG': 'C.UTF-8',
+               # Vercel installs dependencies outside the system Python directory.
+               'PYTHONPATH': os.pathsep.join(path for path in sys.path if path)}
         if sys.platform == 'win32':
             # Windows needs these paths to locate its runtime and system caches.
             env['SystemRoot'] = os.environ['SystemRoot']

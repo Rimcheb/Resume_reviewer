@@ -51,7 +51,7 @@ class UploadIsolationTests(unittest.TestCase):
         args, options = launch.call_args
         self.assertEqual(args[0][-1], '.pdf')
         self.assertNotIn('private-name.pdf', args[0])
-        expected_keys = {'PYTHONIOENCODING', 'LANG'}
+        expected_keys = {'PYTHONIOENCODING', 'LANG', 'PYTHONPATH'}
         if sys.platform == 'win32':
             expected_keys.update(('SystemRoot', 'SystemDrive'))
         if sys.platform == 'win32' and sys.prefix != sys.base_prefix:
