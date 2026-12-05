@@ -1,10 +1,12 @@
 """Validate and save feedback from authenticated members."""
 
+import hashlib
 import math
 import time
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
+from backend.rich_text import formatted_lines
 from backend import database
 from backend.auth import login_required
 from backend.permissions import require_owner
@@ -51,6 +53,39 @@ def comment_error(content):
     return None
 
 
+def resume_lines(resume):
+    """The lines shown, matching the numbered list on the resume page."""
+    if resume.get("content_format") == "html":
+        return formatted_lines(resume["content"])
+    return resume["content"].splitlines() or [""]
+
+
+def line_count(resume):
+    return len(resume_lines(resume))
+
+
+def resume_version(resume):
+    """Short fingerprint of the resume text, so a form opened before an edit is noticed."""
+    return hashlib.sha256(resume["content"].encode()).hexdigest()[:16]
+
+
+def line_error(value, resume, required):
+    """Parse the line number; return (number or None, error message or None)."""
+    if not value.strip():
+        return None, ("Choose the resume line your review is about." if required else None)
+    count = line_count(resume)
+    try:
+        number = int(value)
+    except ValueError:  # isdigit() accepts characters such as "²" that int() rejects
+        number = 0
+    if not 1 <= number <= count:
+        return None, f"Choose a line number from 1 to {count}."
+    if request.form.get("version", resume_version(resume)) != resume_version(resume):
+        return None, ("The resume changed while you were reviewing. Check that line "
+                      f"{number} is still the one you mean, then post again.")
+    return number, None
+
+
 HEADINGS = tuple(f"{label}:" for _, label, _ in SECTIONS)
 
 
@@ -94,15 +129,29 @@ def create(resume_id):
         abort(404)
     is_owner = resume["user_id"] == g.user["id"]
     spent = None
-    if is_owner:  # owner follow-ups are not timed
+    raw_revision = request.form.get("revision_id", "")
+    revision_id = None
+    reviewed = resume
+    if raw_revision:
+        try:
+            revision_id = int(raw_revision)
+        except ValueError:
+            abort(400)
+        reviewed = database.get_revision(resume_id, revision_id)
+        if reviewed is None:
+            abort(400)
+    line_number, line_problem = line_error(request.form.get("line", ""), reviewed, required=not is_owner)
+    if is_owner:  # owner follow-ups are not timed, and the line is optional
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
         spent = review_seconds(resume_id)
         content, error = review_content(request.form)
-        if error is None and spent is None:
+    error = error or line_problem
+    if error is None and not is_owner:
+        if spent is None:
             error = "Open the resume page and read it before posting a review."
-        elif error is None and spent < MIN_REVIEW_SECONDS:
+        elif spent < MIN_REVIEW_SECONDS:
             minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
@@ -112,13 +161,13 @@ def create(resume_id):
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
                                sections=None if is_owner else SECTIONS,
                                section_limit=SECTION_LIMIT, values=request.form,
-                               revision_id=request.form.get("revision_id", ""), **timer_context(spent)), 400
-    raw_revision = request.form.get("revision_id", "")
-    try:
-        revision_id = int(raw_revision) if raw_revision else None
-        comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent, revision_id=revision_id)
-    except ValueError:
-        abort(400)
+                               revision_id=revision_id or "",
+                               line=request.form.get("line", ""), line_count=line_count(reviewed),
+                               line_required=not is_owner, version=resume_version(reviewed),
+                               **timer_context(spent)), 400
+    line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
+    comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
+                                      line_number=line_number, line_text=line_text, revision_id=revision_id)
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 
@@ -158,6 +207,24 @@ def edit(comment_id):
                            content=content or "", error=error, comment_limit=COMMENT_LIMIT,
                            sections=SECTIONS if structured else None,
                            section_limit=SECTION_LIMIT, values=values), status
+
+
+@bp.get("/comments/<int:comment_id>/delete")
+@login_required
+def confirm_delete(comment_id):
+    """Show the comment author a confirmation page for their comment."""
+    comment = database.get_comment_by_id(comment_id)
+    if comment is None:
+        abort(404)
+    require_owner(comment["author_id"])
+    return render_template(
+        "confirm_delete.html",
+        label="Delete comment",
+        message="This will permanently delete your comment.",
+        delete_url=url_for("comments.delete", comment_id=comment_id),
+        cancel_url=url_for("resumes.detail", resume_id=comment["resume_id"],
+                           _anchor=f"comment-{comment_id}"),
+    )
 
 
 @bp.post("/comments/<int:comment_id>/delete")

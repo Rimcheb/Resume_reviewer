@@ -1,14 +1,10 @@
 """Validate resume submissions and serve pages for authenticated members."""
 
-from io import BytesIO
 import re
 import time
 from urllib.parse import urlsplit, parse_qs
-import zipfile
 
-from docx import Document
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
-from pypdf import PdfReader
 
 from backend import database
 from backend.auth import login_required
@@ -17,10 +13,14 @@ from backend.comments import (
     DEEP_REVIEW_SECONDS,
     SECTION_LIMIT,
     SECTIONS,
+    line_count,
+    resume_lines,
+    resume_version,
     review_sections,
     review_started,
     timer_context,
 )
+from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import require_owner
@@ -65,37 +65,13 @@ def submission_error(content, target_field, feedback_request, content_format="pl
     return None
 
 
-MAX_PDF_PAGES = 10
-MAX_DOCX_UNZIPPED = 10 * 1024 * 1024
-MAX_PAGE_CONTENT = 1024 * 1024  # a text-heavy resume page is well under 100 KB
-
-
-def file_text(upload):
-    """Extract plain text, checking page and unpacked-size limits before parsing."""
-    data = BytesIO(upload.read())
-    name = upload.filename.lower()
-    if name.endswith(".pdf"):
-        reader = PdfReader(data)
-        if len(reader.pages) > MAX_PDF_PAGES:
-            return None
-        text = ""
-        for page in reader.pages:
-            contents = page.get_contents()
-            if contents is not None and len(contents.get_data()) > MAX_PAGE_CONTENT:
-                return None
-            text += (page.extract_text() or "") + "\n"
-            if len(text.strip()) > RESUME_LIMIT:
-                break  # already too long; submission_error reports it
-        return text.strip()
-    if name.endswith(".docx"):
-        with zipfile.ZipFile(data) as archive:
-            if sum(entry.file_size for entry in archive.infolist()) > MAX_DOCX_UNZIPPED:
-                return None
-        return "\n".join(paragraph.text for paragraph in Document(data).paragraphs).strip()
-    return None
-
-
 UNREADABLE_FILE = "Upload a readable .pdf or .docx file, or paste your resume as text."
+
+
+def wants_upload(upload):
+    """Use the selected mode; older forms indicate an upload by supplying a file."""
+    mode = request.form.get("input_mode")
+    return mode == "upload" or (mode is None and upload is not None and bool(upload.filename))
 
 
 def resumes_allowed(user_id):
@@ -113,13 +89,14 @@ NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets 
                "more of your own. Use Browse resumes above to find one.")
 
 
-def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain"):
+def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume, content_format=content_format,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
         html_limit=HTML_LIMIT,
+        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
     )
 
 
@@ -138,6 +115,9 @@ def create():
     """Save text under the signed-in user's ID and open its detail page."""
     if resumes_allowed(g.user["id"]) == 0:
         return render_template("error.html", message=NEED_REVIEW), 403
+    upload = request.files.get("resume_file")
+    if wants_upload(upload):
+        return review_upload(upload)
     content = request.form.get("resume", "")
     target_field = normalize_field(request.form.get("target_field", "")) or ""
     feedback_request = request.form.get("feedback_request", "")
@@ -178,6 +158,7 @@ def detail(resume_id):
                            ratings=database.list_ratings(resume_id),
                            current_revision=current_revision,
                            comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+                           resume_lines=resume_lines(resume), line_count=line_count(resume), version=resume_version(resume),
                            deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
 
 
@@ -190,6 +171,9 @@ def edit(resume_id):
         abort(404)
     require_owner(resume["user_id"])
     if request.method == "POST":
+        upload = request.files.get("resume_file")
+        if wants_upload(upload):
+            return review_upload(upload, resume)
         content = request.form.get("resume", "")
         target_field = normalize_field(request.form.get("target_field", "")) or ""
         feedback_request = request.form.get("feedback_request", "")
@@ -209,6 +193,23 @@ def edit(resume_id):
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
                            resume["feedback_request"], resume=resume, content_format=resume["content_format"])
+
+
+@bp.get("/resumes/<int:resume_id>/delete")
+@login_required
+def confirm_delete(resume_id):
+    """Show the owner what will be removed when they delete their resume."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_owner(resume["user_id"])
+    return render_template(
+        "confirm_delete.html",
+        label="Delete résumé",
+        message="Deleting this résumé will also delete all its comments.",
+        delete_url=url_for("resumes.delete", resume_id=resume_id),
+        cancel_url=url_for("resumes.detail", resume_id=resume_id),
+    )
 
 
 @bp.post("/resumes/<int:resume_id>/delete")
@@ -240,13 +241,18 @@ def resume_list(user_id=None):
             abort(400)
     # Storage normalizes known legacy labels before filtering and pagination.
     # One extra row tells us whether a next page exists without counting all rows.
-    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
+    # Soft match: on the community feed, resumes in the member's review fields come first.
+    preferred = g.user["review_fields"] if user_id is None and not target_field else []
+    records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
+                                    preferred)
     if page > 1 and not records:
         abort(404)
+    for record in records:  # the card label uses the same category as the ordering
+        record["in_your_fields"] = normalize_field(record["target_field"] or "") in preferred
     return render_template(
         "resume_list.html", resumes=records[:PAGE_SIZE], has_next=len(records) > PAGE_SIZE,
         page=page, target_field=target_field, is_mine=user_id is not None,
-        endpoint=request.endpoint, fields=FIELDS,
+        endpoint=request.endpoint, fields=FIELDS, preferred=preferred,
     )
 
 
@@ -262,6 +268,45 @@ def feed():
 def mine():
     """Show only submissions owned by the signed-in user."""
     return resume_list(g.user["id"])
+
+
+@bp.post("/resumes/import")
+@bp.post("/resumes/<int:resume_id>/import")
+@login_required
+def import_file(resume_id=None):
+    """Extract into an editable form without saving a résumé or retaining the file."""
+    resume = None
+    if resume_id is not None:
+        resume = database.get_resume_by_id(resume_id)
+        if resume is None:
+            abort(404)
+        require_owner(resume["user_id"])
+    elif resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
+    return review_upload(request.files.get("resume_file"), resume)
+
+
+def review_upload(upload, resume=None):
+    """Fill the editable form with imported text, or keep the draft on error."""
+    pasted = request.form.get("resume", "")
+    target = request.form.get("target_field", "")
+    feedback = request.form.get("feedback_request", "")
+    if upload is None or not upload.filename:
+        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume), 400
+    try:
+        content = extract_upload(upload)
+    except UploadError as error:
+        return submission_form(pasted, target, feedback, str(error), resume), error.status
+    if content is None:
+        return submission_form(pasted, target, feedback, UNREADABLE_FILE, resume), 400
+    if not content.strip():
+        return submission_form(pasted, target, feedback,
+            "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume), 400
+    if len(content) > RESUME_LIMIT:
+        return submission_form(pasted, target, feedback,
+            "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume), 400
+    flash("File imported. Review the extracted text below, remove private details, and submit when ready. Nothing has been saved yet.")
+    return submission_form(content, target, feedback, resume=resume, input_mode="paste")
 
 
 def list_return_context():
@@ -289,16 +334,7 @@ def list_return_context():
 
 
 def submitted_content(content, content_format):
-    """Return validated text and its format. File uploads always produce plain text."""
-    upload = request.files.get("resume_file")
-    if upload is not None and upload.filename:
-        try:
-            content = file_text(upload)
-        except Exception as error:  # The PDF and DOCX readers raise different errors for unreadable files.
-            raise ValueError(UNREADABLE_FILE) from error
-        if content is None:
-            raise ValueError(UNREADABLE_FILE)
-        content_format = "plain"
+    """Validate and redact the submitted text before it is saved."""
     if content_format == "html" and not current_app.config["RICH_TEXT_ENABLED"]:
         raise ValueError("Formatted editing is not available yet.")
     original = prepare_content(content, content_format)

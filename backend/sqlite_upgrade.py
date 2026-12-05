@@ -58,6 +58,51 @@ def missing_columns(connection):
     return missing
 
 
+def add_missing_schema(connection, tables, columns, indexes):
+    """Apply additive model changes and preserve existing review credits."""
+    # create_all cannot add columns to existing tables, so ALTER adds each one from
+    # its model definition. A new NOT NULL column therefore needs a server_default.
+    Base.metadata.create_all(connection)  # create referenced tables before adding foreign keys
+    for column in columns:
+        definition = str(CreateColumn(column).compile(dialect=connection.dialect))
+        if column is Comment.__table__.c.revision_id:
+            definition += " REFERENCES resume_revisions(id)"
+        connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
+    if "review_credits" not in tables:  # existing peer reviews earn their credit
+        connection.exec_driver_sql(
+            "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
+            " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
+        )
+    if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
+        connection.exec_driver_sql(
+            "UPDATE users SET resumes_posted = (SELECT count(*) FROM resumes WHERE user_id = users.id)"
+        )
+    for index in indexes:
+        index.create(connection)
+    # Only the current version is known for older résumés.
+    connection.exec_driver_sql("""
+        INSERT INTO resume_revisions (resume_id, content, content_format, target_field, feedback_request)
+        SELECT r.id, r.content, r.content_format, r.target_field, r.feedback_request
+        FROM resumes AS r
+        WHERE NOT EXISTS (SELECT 1 FROM resume_revisions AS v WHERE v.resume_id = r.id)
+    """)
+
+
+@click.command("upgrade-postgres")
+@with_appcontext
+def upgrade_postgres_command():
+    """Upgrade an existing Postgres database after the operator has backed it up."""
+    engine = current_app.extensions["database_engine"]
+    with engine.begin() as connection:
+        tables = inspect(connection).get_table_names()
+        if not all(name in tables for name in ("users", "resumes", "comments", "comment_ratings")):
+            raise click.ClickException("Expected an existing Resume Reviewer database. Use init-db for a new database.")
+        connection.exec_driver_sql("LOCK TABLE users, resumes, comments, comment_ratings IN SHARE ROW EXCLUSIVE MODE")
+        tables = inspect(connection).get_table_names()
+        add_missing_schema(connection, tables, missing_columns(connection), missing_indexes(connection))
+    click.echo("Postgres schema is up to date.")
+
+
 def upgrade_db(backup_path):
     """Back up once, then add missing tables, columns and indexes atomically."""
     if not Path(current_app.config["DATABASE"]).is_file():
@@ -77,34 +122,7 @@ def upgrade_db(backup_path):
             return False
 
         backup_database(connection, backup_path)
-        Base.metadata.create_all(connection)  # new tables, with their indexes
-
-        # create_all cannot add columns to existing tables, so ALTER adds each one from
-        # its model definition. A new NOT NULL column therefore needs a server_default.
-        for column in columns:
-            definition = str(CreateColumn(column).compile(dialect=connection.dialect))
-            if column is Comment.__table__.c.revision_id:
-                # SQLite needs the reference inline when adding a column.
-                definition += " REFERENCES resume_revisions(id)"
-            connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
-        if "review_credits" not in tables:  # existing peer reviews earn their credit
-            connection.exec_driver_sql(
-                "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
-                " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
-            )
-        if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
-            connection.exec_driver_sql(
-                "UPDATE users SET resumes_posted = (SELECT count(*) FROM resumes WHERE user_id = users.id)"
-            )
-        for index in indexes:
-            index.create(connection)
-        # Only today's text is known. Older comments keep a NULL revision_id.
-        connection.exec_driver_sql("""
-            INSERT INTO resume_revisions (resume_id, content, content_format, target_field, feedback_request)
-            SELECT r.id, r.content, r.content_format, r.target_field, r.feedback_request
-            FROM resumes AS r
-            WHERE NOT EXISTS (SELECT 1 FROM resume_revisions AS v WHERE v.resume_id = r.id)
-        """)
+        add_missing_schema(connection, tables, columns, indexes)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return True
 
