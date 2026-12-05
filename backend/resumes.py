@@ -17,6 +17,7 @@ from backend.comments import (
     DEEP_REVIEW_SECONDS,
     SECTION_LIMIT,
     SECTIONS,
+    review_sections,
     review_started,
     timer_context,
 )
@@ -174,7 +175,13 @@ def detail(resume_id):
     elapsed = None
     if g.user["id"] != resume["user_id"]:
         elapsed = int(time.time()) - review_started(resume_id)
-    return render_template("view_resume.html", resume=resume, comments=comments,
+    # Peer reviews still in template shape, for the side-by-side comparison.
+    reviews = []
+    for comment in comments:
+        parts = review_sections(comment["content"])
+        if parts is not None and comment["author_id"] != resume["user_id"]:
+            reviews.append({"comment": comment, "parts": parts})
+    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
                            comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
                            deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())

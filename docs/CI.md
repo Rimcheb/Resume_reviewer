@@ -1,0 +1,43 @@
+# Continuous integration
+
+The **CI** GitHub Actions workflow checks pull requests, pushes to `main`, and
+manual runs from the Actions tab. After this workflow is merged, opening or
+updating a PR triggers it automatically, including PRs targeting feature branches.
+
+## Checks
+
+- **Python tests** installs `requirements.txt` on Python 3.12 and runs the unittest
+  suite. Tests use temporary local databases. A disposable Postgres 17 service is
+  also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
+  by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
+  continue to use their isolated SQLite fixtures.
+- **Docker build** runs after the tests pass, when the checked-out code includes
+  a `Dockerfile`. It builds an image without publishing or deploying it. Until
+  the Docker PR (#124) is merged into `main`, this check is skipped on branches
+  without Docker packaging; that is not evidence of a successful image build.
+
+The workflow uses a read-only GitHub token, keeps checkout credentials out of the
+working copy, and does not read deployment secrets or access the live database.
+The Postgres password in the workflow is only for its temporary test container.
+New runs cancel older runs for the same PR or branch.
+
+## Using the results
+
+Open a PR's **Checks** tab, select **Python tests**, and inspect **Run the test
+suite** for a failure. Fix the code or test on the same branch and push again.
+The Docker job is skipped if tests fail. Green checks still require a teammate's
+code review; they do not merge a PR automatically.
+
+Repository owners can make **Python tests** a required status check in the `main`
+branch rule after the first run appears. Adding this workflow alone does not
+change branch protection or make checks mandatory.
+
+To run the same unit tests locally after installing the requirements:
+
+```sh
+python -W error::ResourceWarning -m unittest discover -s tests -v
+```
+
+When `TEST_POSTGRES_URL` is not set, the optional Postgres-specific tests skip.
+This CI workflow is separate from Vercel deployments and the user-testing fork's
+sync workflow; it does not repair or replace that deployment sync.
