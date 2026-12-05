@@ -89,13 +89,14 @@ NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets 
                "more of your own. Use Browse resumes above to find one.")
 
 
-def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None):
+def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None, preview_content=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume, content_format=content_format,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
-        html_limit=HTML_LIMIT,
+        html_limit=HTML_LIMIT, preview_content=preview_content,
+        preview_feedback=redact(feedback_request) if preview_content is not None else None,
         max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
     )
 
@@ -360,3 +361,34 @@ def revision(resume_id, revision_id):
     if record is None:
         abort(404)
     return render_template("resume_revision.html", resume=resume, revision=record)
+
+
+@bp.post("/resumes/preview")
+@bp.post("/resumes/<int:resume_id>/preview")
+@login_required
+def preview(resume_id=None):
+    """Render the same safe content as detail, preserving form state without writes."""
+    resume = None
+    if resume_id is not None:
+        resume = database.get_resume_by_id(resume_id)
+        if resume is None:
+            abort(404)
+        require_owner(resume["user_id"])
+    elif resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
+    upload = request.files.get("resume_file")
+    if wants_upload(upload):
+        return review_upload(upload, resume)
+    content = request.form.get("resume", "")
+    content_format = request.form.get("content_format", "plain")
+    target = normalize_field(request.form.get("target_field", "")) or ""
+    feedback = request.form.get("feedback_request", "")
+    try:
+        clean_content, content_format = submitted_content(content, content_format)
+    except ValueError as error:
+        return submission_form(content, target, feedback, str(error), resume, content_format), 400
+    error = submission_error(clean_content, target, feedback, content_format)
+    if error is not None:
+        return submission_form(content, target, feedback, error, resume, content_format), 400
+    return submission_form(content, target, feedback, resume=resume,
+                           content_format=content_format, preview_content=clean_content)
