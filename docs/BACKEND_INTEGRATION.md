@@ -33,3 +33,5 @@ worker timeout, cleanup, capacity and protocol checks,
 platform-limit checks, a complete backed-up schema-v2-to-v7 upgrade preserving
 ratings and unknown old comment history, and HTML-to-imported-plain replacement
 with a snapshot created only on confirmed save. The integration uses schema version 7.
+
+See [the preview guide](RESUME_PREVIEW.md) for editing and confirming a draft.
