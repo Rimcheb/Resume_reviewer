@@ -101,6 +101,7 @@ def reviewer(user_id):
     reviewer_user = database.get_user_by_id(user_id)
     if reviewer_user is None:
         abort(404)
+    database.expire_claims()
     return render_template("reviewer.html", user_id=user_id, display_name=reviewer_user["display_name"],
-                           min_reviews=MIN_REVIEWS,
-                           reputation=database.get_reputation(user_id))
+                           min_reviews=MIN_REVIEWS, reputation=database.get_reputation(user_id),
+                           reliability=database.get_reliability(user_id))

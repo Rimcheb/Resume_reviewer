@@ -150,7 +150,8 @@ def create_app(config=None):
         if (field and field not in FIELDS) or mine not in ("0", "1") or preferred not in ("0", "1"):
             abort(400)
         fields = g.user["review_fields"] if preferred == "1" else ()
-        return jsonify(database.list_resumes(g.user["id"] if mine == "1" else None, field, limit, offset, fields))
+        database.expire_claims()
+        return jsonify(database.list_resumes(g.user["id"] if mine == "1" else None, field, limit, offset, fields, viewer_id=g.user["id"]))
 
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
@@ -198,7 +199,10 @@ def create_app(config=None):
             spent = review_seconds(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        saved = database.create_comment(resume_id, g.user["id"], content, spent, number, quote)
+        if saved is None:
+            abort(400, "This review was already submitted.")
+        return jsonify(saved), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

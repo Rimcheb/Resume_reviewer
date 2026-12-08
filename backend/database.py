@@ -51,10 +51,10 @@ def get_resume_by_id(resume_id):
     return current_app.extensions["feedback"].get_resume_by_id(resume_id)
 
 
-def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
-    """Return newest first, preferred fields first; using the normalized field category."""
+def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
+    """Newest first, preferred fields first; the feed hides resumes others claimed from viewer_id."""
     return current_app.extensions["feedback"].list_resumes(
-        user_id, target_field, limit, offset, preferred_fields
+        user_id, target_field, limit, offset, preferred_fields, viewer_id
     )
 
 
@@ -148,6 +148,30 @@ def list_ratings(resume_id):
 def get_reputation(user_id):
     """Return helpful and specific counts and percentages (None if unrated) and applied count."""
     return current_app.extensions["feedback"].get_reputation(user_id)
+
+
+def expire_claims():
+    """Expire open review claims past their 48-hour deadline."""
+    return current_app.extensions["storage"].expire_claims()
+
+
+def get_open_claim(resume_id):
+    """Return the resume's open review claim, or None."""
+    return current_app.extensions["storage"].get_open_claim(resume_id)
+
+
+class ClaimUnavailable(Exception):
+    """The reviewer can retry when storage is available."""
+
+
+def claim_review(resume_id, reviewer_id, hours):
+    """Open a review claim due in `hours`; None if the resume is already claimed."""
+    return current_app.extensions["storage"].claim_review(resume_id, reviewer_id, hours)
+
+
+def get_reliability(user_id):
+    """Return done, expired, total and on-time percentage (None if no finished claims)."""
+    return current_app.extensions["storage"].get_reliability(user_id)
 
 
 def review_balance(user_id):

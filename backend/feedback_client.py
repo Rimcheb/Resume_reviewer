@@ -64,7 +64,7 @@ class FeedbackClient:
     def get_resume_by_id(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
 
-    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
+    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
         query = urlencode(dict(mine="1" if user_id is not None else "0",
                                field=target_field, limit=limit, offset=offset, preferred=int(bool(preferred_fields))))
         return self.request("GET", "/api/resumes?" + query)
