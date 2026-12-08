@@ -84,3 +84,18 @@ class ReviewCreditTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AccountWordingTests(unittest.TestCase):
+    """The exchange is review-for-review; the account page must never read like a paywall."""
+    setUp = ReviewCreditTests.setUp
+
+    def test_account_page_explains_the_exchange_without_payment_words(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        page = client.get('/account').get_data(as_text=True)
+        self.assertIn('You can post your first resume right away', page)
+        self.assertIn('never asks for payment', page)
+        for word in ('is free', 'fee ', 'price', 'pay now'):
+            self.assertNotIn(word, page.lower())
