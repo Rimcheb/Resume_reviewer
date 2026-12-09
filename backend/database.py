@@ -53,10 +53,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None):
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
     """Save validated comment text, with review time and the resume line it is about."""
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id
+        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id, parent_id=parent_id
     )
 
 

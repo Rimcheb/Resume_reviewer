@@ -50,7 +50,7 @@ def existing_resume(resume_id):
 
 def existing_comment(comment_id):
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     return comment
 
@@ -164,7 +164,16 @@ def create_app(config=None):
         data = request.get_json()
         if not isinstance(data, dict):
             abort(400)
+        parent_id = data.pop("parent_id", None)
         revision_id = data.pop("revision_id", None)
+        if parent_id is not None:
+            if type(parent_id) is not int:
+                abort(400)
+            parent = database.get_comment_by_id(parent_id)
+            if (parent is None or parent["resume_id"] != resume_id
+                    or parent["is_deleted"] or parent["parent_id"] is not None):
+                abort(400)
+            revision_id = parent["revision_id"]
         reviewed = resume
         if revision_id is not None:
             if type(revision_id) is not int:
@@ -185,11 +194,11 @@ def create_app(config=None):
         if not isinstance(content, str) or comment_error(content):
             abort(400)
         spent = None
-        if resume["user_id"] != g.user["id"]:
+        if resume["user_id"] != g.user["id"] and parent_id is None:
             spent = review_seconds(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote, revision_id=revision_id)), 201
+        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote, revision_id=revision_id, parent_id=parent_id)), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
