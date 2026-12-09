@@ -70,7 +70,7 @@ def register():
 def load_user():
     """Read identity from the signed session, never from submitted form IDs."""
     g.user = None
-    if request.endpoint in ("health", "ready", "static"):
+    if request.endpoint in ("health", "ready", "version", "static"):
         return
     user_id = session.get("user_id")
     if isinstance(user_id, int):

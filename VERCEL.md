@@ -40,3 +40,23 @@ Before sharing a preview, check it in a signed-out browser. Vercel deployment
 protection may require a team login even when the build succeeds. The project
 owner needs to provide an authorized share link or configure public access.
 A successful build alone does not verify login or persistence.
+
+## Check the deployed version
+
+`/health` and `/ready` check availability. `/version` reports the deployed Git
+commit separately, so an older working site is not mistaken for the latest build.
+Vercel supplies `VERCEL_GIT_COMMIT_SHA` when its system environment variables are
+exposed. Other hosts or CLI deployments can supply the full commit as
+`APP_COMMIT_SHA`. Missing or invalid metadata reports `unknown`; it is never
+inferred from health checks. Do not set a permanent commit value in project
+settings: it must match each deployed build.
+
+After deployment, use the full SHA of the branch/commit Vercel actually built:
+
+```bash
+python scripts/check_deployment.py https://your-app.vercel.app --expected-commit FULL_COMMIT_SHA
+```
+
+The optional version check fails on an old or unknown commit. Without the option,
+the script retains its existing availability checks. `/version` exposes only the
+commit, works without a database, and disables caching.
