@@ -72,6 +72,9 @@ python -m unittest discover -s tests -v
 
 The same tests run automatically on every pull request (see [docs/CI.md](docs/CI.md)).
 
+For teammate setup/recovery checks and notes from people trying the app, use the
+[testing handoff and version log](docs/TESTING_HANDOFF.md).
+
 ## Versions
 
 Each MVP is tagged in GitHub:

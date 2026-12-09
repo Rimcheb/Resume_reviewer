@@ -18,6 +18,10 @@ framework, message broker or Kubernetes is involved.
 
 ## First run
 
+For a teammate checking the instructions from a fresh checkout, use the
+[setup and recovery handoff](docs/TESTING_HANDOFF.md). Record the commit and
+results there or on issue #150 so we know someone else could repeat the steps.
+
 Start Docker Desktop. From the repository root:
 
 ```sh
@@ -104,7 +108,7 @@ keeps the original database intact:
 ```sh
 docker compose -p resume-services-recovery up -d --wait db
 docker compose -p resume-services-recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < backups/before-recovery.dump
-docker compose -p resume-services-recovery run --rm --no-deps web python -m flask --app app upgrade-postgres
+docker compose -p resume-services-recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
 APP_PORT=5002 docker compose -p resume-services-recovery up -d --wait
 ```
 
