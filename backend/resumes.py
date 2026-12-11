@@ -84,7 +84,7 @@ def chosen_share_token(current=None):
 
 
 def resumes_allowed(user_id):
-    """How many more resumes this member may post: 1 free, then 1 per review given.
+    """How many more resumes this member may post: the first right away, then 1 per review given.
 
     Survey: most people would give one review per review received, and about 50
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
