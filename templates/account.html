@@ -11,6 +11,14 @@
     <p class="note">Visible beside your comments and on your reviewer profile. Avoid private contact information.</p>
     <button type="submit">Save display name</button>
 </form>
+<form class="card editor after-card" id="expertise" method="post" action="{{ url_for('auth.expertise_bio') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="expertise_bio">Expertise bio (optional)</label>
+    <textarea id="expertise_bio" name="expertise_bio" maxlength="500" rows="4" aria-describedby="bio-help">{{ bio_value if bio_value is not none else g.user.expertise_bio }}</textarea>
+    <p id="bio-help">Up to 500 characters. Visible to signed-in members on your reviewer profile. Describe relevant experience and avoid private contact information.</p>
+    <button type="submit">Save expertise bio</button>
+</form>
+<p><a href="{{ url_for('ratings.reviewer', user_id=g.user.id) }}">View your reviewer profile</a></p>
 <p class="after-card">You are logged in as {{ g.user["email"] }}.</p>
 <p>You have reviewed {{ balance.given }} resume{{ "" if balance.given == 1 else "s" }} and posted
     {{ balance.posted }}. Your first resume is free; after that, each resume you review lets you

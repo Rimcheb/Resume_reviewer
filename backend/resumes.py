@@ -282,10 +282,9 @@ def resume_list(user_id=None):
         target_field = normalize_field(target_field)
         if target_field is None:
             abort(400)
-    # Storage normalizes known legacy labels before filtering and pagination.
-    # One extra row tells us whether a next page exists without counting all rows.
-    # Soft match: on the community feed, resumes in the member's review fields come first.
+    # Use preferences only when browsing the unfiltered community feed.
     preferred = g.user["review_fields"] if user_id is None and not target_field else []
+    # One extra row tells us whether a next page exists without counting all rows.
     records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
                                     preferred)
     if page > 1 and not records:

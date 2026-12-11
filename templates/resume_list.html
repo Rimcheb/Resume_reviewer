@@ -14,9 +14,7 @@
     <label for="field">Filter by target field</label>
     <select id="field" name="field">
         <option value="">All fields</option>
-        {% for field in fields %}
-        <option{% if field == target_field %} selected{% endif %}>{{ field }}</option>
-        {% endfor %}
+        {% for field in fields %}<option{% if field == target_field %} selected{% endif %}>{{ field }}</option>{% endfor %}
     </select>
     <button type="submit">Filter</button>
     <a href="{{ url_for(endpoint) }}">Clear filter</a>
