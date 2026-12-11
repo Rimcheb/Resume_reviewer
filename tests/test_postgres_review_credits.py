@@ -80,4 +80,3 @@ class PostgresReviewCreditTests(unittest.TestCase):
         with self.app.app_context():
             self.assertTrue(database.delete_resume(self.resume))
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
-
