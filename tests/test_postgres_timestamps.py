@@ -92,4 +92,3 @@ class PostgresTimestampTests(unittest.TestCase):
             self.assertEqual(database.review_balance(reviewer)["given"], 1)
             new_row = database.create_resume(owner, "Saved after upgrade", "Research", "")
             self.assertGreater(new_row["created_at"], first_page[0]["created_at"])
-
