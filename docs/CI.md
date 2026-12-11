@@ -11,10 +11,12 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
   by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
   continue to use their isolated SQLite fixtures.
-- **Docker build** runs after the tests pass, when the checked-out code includes
-  a `Dockerfile`. It builds an image without publishing or deploying it. Until
-  the Docker PR (#124) is merged into `main`, this check is skipped on branches
-  without Docker packaging; that is not evidence of a successful image build.
+- **Docker build** runs after the tests pass when the checked-out code includes
+  a `Dockerfile`. On branches with Compose, it builds and starts the stack,
+  initializes a disposable Postgres database, and checks the web `/ready`
+  endpoint through the published port. A manual workflow run also recreates
+  the containers and verifies a discussion restored from a Postgres backup.
+  Images stay on the test runner.
 
 The workflow uses a read-only GitHub token, keeps checkout credentials out of the
 working copy, and does not read deployment secrets or access the live database.
