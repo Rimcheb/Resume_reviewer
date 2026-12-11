@@ -155,7 +155,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
         record = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(record)
         require_owner(record["user_id"])
         if request.method == "DELETE":
@@ -180,7 +180,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
         resume = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
         number, quote = None, None
@@ -203,7 +203,7 @@ def create_app(config=None):
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
         record = existing_comment(comment_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             if record["author_id"] != g.user["id"]:
                 existing_resume(record["resume_id"])
             return jsonify(record)
