@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from backend import database
-from backend.comments import review_content
+from backend.review_rules import review_content
 from backend.feedback_api import create_app
 
 
@@ -119,6 +119,20 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path + '/comments').json, [])
         self.assertEqual(self.call('DELETE', path).status_code, 200)
         self.assertEqual(self.call('GET', path).status_code, 404)
+
+    def test_owner_followup_with_review_headings_can_be_edited_as_free_text(self):
+        resume = self.resume()
+        content, error = review_content(dict(
+            clarity='Explain the outcome.', formatting='Use headings.',
+            role_fit='Name the role.', top_changes='Show a project.',
+        ))
+        self.assertIsNone(error)
+        created = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': content})
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/comments/{created.json["id"]}'
+        edited = self.call('PATCH', path, {'content': 'A shorter follow-up.'})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(self.call('GET', path).json['content'], 'A shorter follow-up.')
 
     def test_owner_cannot_rate_their_own_followup(self):
         resume = self.resume()

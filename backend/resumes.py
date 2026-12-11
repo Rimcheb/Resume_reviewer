@@ -9,17 +9,8 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from backend import database
 from backend.auth import login_required
-from backend.comments import (
-    COMMENT_LIMIT,
-    DEEP_REVIEW_SECONDS,
-    SECTION_LIMIT,
-    SECTIONS,
-    line_count,
-    resume_version,
-    review_sections,
-    review_started,
-    timer_context,
-)
+from backend.comments import DEEP_REVIEW_SECONDS, line_count, resume_version, review_started, timer_context
+from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.fields import normalize_field
@@ -154,8 +145,8 @@ def detail(resume_id):
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
-        parts = review_sections(comment["content"])
-        if parts is not None and comment["author_id"] != resume["user_id"]:
+        parts = peer_review_parts(resume, comment)
+        if parts is not None:
             reviews.append({"comment": comment, "parts": parts})
     return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),

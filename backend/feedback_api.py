@@ -9,10 +9,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
+from backend.review_rules import (
+    comment_error, peer_review_parts, resume_lines, review_sections, review_seconds, review_wait_error,
+)
 
 
 def json_fields(*names):
@@ -195,8 +197,8 @@ def create_app(config=None):
             abort(400)
         spent = None
         if resume["user_id"] != g.user["id"]:
-            spent = review_seconds(resume_id)
-            if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+            spent = review_seconds(resume_id, g.user["id"])
+            if number is None or review_sections(content) is None or review_wait_error(spent):
                 abort(400)
         return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
 
@@ -210,11 +212,11 @@ def create_app(config=None):
         require_owner(record["author_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_comment(comment_id)}
-        existing_resume(record["resume_id"])
+        resume = existing_resume(record["resume_id"])
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
-        if review_sections(record["content"]) is not None and review_sections(content) is None:
+        if peer_review_parts(resume, record) is not None and review_sections(content) is None:
             abort(400)
         return {"changed": database.update_comment(comment_id, content)}
 
