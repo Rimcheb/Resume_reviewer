@@ -67,12 +67,18 @@ class ReviewTimerTests(unittest.TestCase):
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
     def test_head_does_not_start_a_review(self):
-        response = self.client.head(f'/resumes/{self.resume}')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.mimetype, 'text/html')
-        self.assertEqual(response.data, b'')
+        url = f'/resumes/{self.resume}'
+        with mock.patch('backend.resumes.time.time', return_value=int(time.time())):
+            response = self.client.head(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, 'text/html')
+            self.assertEqual(response.data, b'')
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(self.resume, self.peer))
+            get = self.client.get(url)
+        self.assertEqual(response.content_length, get.content_length)
         with self.app.app_context():
-            self.assertIsNone(database.get_review_start(self.resume, self.peer))
+            self.assertIsNotNone(database.get_review_start(self.resume, self.peer))
 
 if __name__ == '__main__':
     unittest.main()
