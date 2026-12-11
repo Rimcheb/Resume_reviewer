@@ -43,27 +43,35 @@ class RatingButtonStateTests(unittest.TestCase):
         return page[start:following if following != -1 else len(page)]
 
     def pressed(self, html, name, value):
-        button = re.search(rf'<button[^>]*name="{name}" value="{value}"[^>]*>([^<]*)</button>', html)
+        button = re.search(rf'<button[^>]*name="{name}" value="{value}"[^>]*>(.*?)</button>', html)
         self.assertIsNotNone(button, f'{name}={value} button missing')
         return 'aria-pressed="true"' in button.group(0), button.group(1).strip()
 
     def test_chosen_rating_is_marked_and_announced(self):
         page = self.get(f'/resumes/{self.resume}')
         rated = self.comment_html(page, self.rated)
-        self.assertEqual(self.pressed(rated, 'helpful', 1), (True, '✓ Helpful'))
+        self.assertEqual(self.pressed(rated, 'helpful', 1), (True, '<span aria-hidden="true">✓</span> Helpful'))
         self.assertEqual(self.pressed(rated, 'helpful', 0), (False, 'Not helpful'))
         self.assertEqual(self.pressed(rated, 'specific', 1), (False, 'Specific'))
-        self.assertEqual(self.pressed(rated, 'specific', 0), (True, '✓ Vague'))
+        self.assertEqual(self.pressed(rated, 'specific', 0), (True, '<span aria-hidden="true">✓</span> Vague'))
 
         unhelpful = self.comment_html(page, self.unhelpful)
         self.assertEqual(self.pressed(unhelpful, 'helpful', 1), (False, 'Helpful'))
-        self.assertEqual(self.pressed(unhelpful, 'helpful', 0), (True, '✓ Not helpful'))
+        self.assertEqual(self.pressed(unhelpful, 'helpful', 0), (True, '<span aria-hidden="true">✓</span> Not helpful'))
 
     def test_unrated_comment_has_no_chosen_option(self):
         unrated = self.comment_html(self.get(f'/resumes/{self.resume}'), self.unrated)
         self.assertEqual(self.pressed(unrated, 'helpful', 1), (False, 'Helpful'))
         self.assertEqual(self.pressed(unrated, 'helpful', 0), (False, 'Not helpful'))
         self.assertNotIn('name="specific"', unrated)  # specificity is asked only after rating
+
+    def test_feedback_destinations_and_dates_have_semantic_markup(self):
+        page = self.get(f'/resumes/{self.resume}')
+        self.assertIn(f'id="comment-{self.rated}" tabindex="-1"', page)
+        self.assertIn('id="line-1" tabindex="-1"', page)
+        utc_time = r'<time datetime="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
+        self.assertGreaterEqual(len(re.findall(utc_time, page)), 2)
+        self.assertRegex(self.get('/my-resumes'), utc_time)
 
     def test_list_titles_hide_database_ids(self):
         page = self.get('/my-resumes')
