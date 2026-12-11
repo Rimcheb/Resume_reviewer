@@ -20,11 +20,11 @@ from backend.comments import (
     review_started,
     timer_context,
 )
-from backend.uploads import TOO_BIG, extract_upload, UploadError
+from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
+from backend.resume_limits import RESUME_LIMIT
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
-from backend.resume_limits import MAX_UPLOAD_BYTES, RESUME_LIMIT
 
 bp = Blueprint("resumes", __name__)
 
