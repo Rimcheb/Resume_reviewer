@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.error import URLError
 
 from flask import g
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend.feedback_client import FeedbackClient
 
 
@@ -17,7 +17,7 @@ class FeedbackClientTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.app = create_app({'TESTING': True, 'DATABASE_URL': None,
+        self.app = create_test_app({'TESTING': True, 'DATABASE_URL': None,
                                'DATABASE': str(Path(folder.name) / 'web.sqlite'),
                                'SECRET_KEY': 'test-web-key', 'FEEDBACK_API_KEY': 'test-api-key',
                                'FEEDBACK_API_URL': 'http://feedback:10000', 'SESSION_COOKIE_SECURE': False})
