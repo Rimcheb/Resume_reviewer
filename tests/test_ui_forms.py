@@ -28,6 +28,8 @@ class Page(HTMLParser):
         elif tag == 'a':
             self.links.add(attrs.get('href'))
         elif self.current is not None:
+            if tag == 'input' and attrs.get('type') in ('radio', 'checkbox') and 'checked' not in attrs:
+                return
             if tag in ('input', 'textarea', 'select') and attrs.get('name'):
                 self.current['fields'][attrs['name']] = attrs.get('value', '')
             if tag == 'select':
@@ -75,7 +77,7 @@ class UIFormTests(unittest.TestCase):
         fields = page.forms['/resumes']['choices']['target_field']
         self.assertIn('Software engineering', fields)
         response = self.submit_form(page, '/resumes', {
-            'target_field': 'Software engineering', 'resume': 'Built a scheduling tool.',
+            'input_mode': 'paste', 'target_field': 'Software engineering', 'resume': 'Built a scheduling tool.',
             'feedback_request': 'Check clarity.',
         })
         self.assertEqual(response.status_code, 303)

@@ -4,7 +4,7 @@
 {% block content %}
 <header class="page-heading"><div><h1>Create an account</h1><p>Join the community and get feedback on your resume.</p></div></header>
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
-<form class="card editor" method="post" action="{{ url_for('auth.register') }}">
+<form class="card editor" method="post" action="{{ url_for('auth.register', next=next_url) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="display_name">Display name or username</label>
     <input id="display_name" name="display_name" maxlength="80" value="{{ display_name }}" autocomplete="nickname" required>
@@ -18,5 +18,5 @@
     {% include "field_checkboxes.html" %}
     <button type="submit">Create account</button>
 </form>
-<p class="after-card"><a href="{{ url_for('auth.login') }}">Log in to an existing account</a></p>
+<p class="after-card"><a href="{{ url_for('auth.login', next=next_url) }}">Log in to an existing account</a></p>
 {% endblock %}
