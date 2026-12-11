@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
+from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_timing
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
@@ -193,12 +193,16 @@ def create_app(config=None):
             content, = json_fields("content")
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        spent = None
+        started = spent = None
         if resume["user_id"] != g.user["id"]:
-            spent = review_seconds(resume_id)
+            started, spent = review_timing(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
+                                          review_started_at=started)
+        if comment is None:
+            abort(409)
+        return jsonify(comment), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

@@ -39,10 +39,10 @@ def timer_context(elapsed):
             "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
 
 
-def review_seconds(resume_id):
-    """Seconds since the signed-in reviewer opened the resume, or None if they never did."""
+def review_timing(resume_id):
+    """Read the current timer and its elapsed seconds for this reviewer."""
     started = database.get_review_start(resume_id, g.user["id"])
-    return None if started is None else int(time.time()) - started
+    return started, None if started is None else int(time.time()) - started
 
 
 def comment_error(content):
@@ -126,13 +126,13 @@ def create(resume_id):
         abort(404)
     require_viewer(resume)
     is_owner = resume["user_id"] == g.user["id"]
-    spent = None
+    started = spent = None
     line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
     if is_owner:  # owner follow-ups are not timed, and the line is optional
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
-        spent = review_seconds(resume_id)
+        started, spent = review_timing(resume_id)
         content, error = review_content(request.form)
     error = error or line_problem
     if error is None and not is_owner:
@@ -142,20 +142,23 @@ def create(resume_id):
             minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
-    if error is not None:
-        # The draft is kept; an early review also keeps the countdown, with posting still locked.
-        return render_template("comment_form.html", resume=resume, content=content or "",
-                               error=error, comment_limit=COMMENT_LIMIT, comment=None,
-                               sections=None if is_owner else SECTIONS,
-                               section_limit=SECTION_LIMIT, values=request.form,
-                               line=request.form.get("line", ""), line_count=line_count(resume),
-                               line_required=not is_owner, version=resume_version(resume),
-                               **timer_context(spent)), 400
-    line_text = resume_lines(resume)[line_number - 1] if line_number else None
-    comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
-                                      line_number=line_number, line_text=line_text)
-    return redirect(url_for("resumes.detail", resume_id=resume_id,
-                            _anchor=f"comment-{comment['id']}"), code=303)
+    if error is None:
+        line_text = resume_lines(resume)[line_number - 1] if line_number else None
+        comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
+                                          line_number=line_number, line_text=line_text, review_started_at=started)
+        if comment is not None:
+            return redirect(url_for("resumes.detail", resume_id=resume_id,
+                                    _anchor=f"comment-{comment['id']}"), code=303)
+        error = "Open the resume page again to start a new review."
+        spent = None
+    # Keep the draft and any still-active countdown.
+    return render_template("comment_form.html", resume=resume, content=content or "",
+                           error=error, comment_limit=COMMENT_LIMIT, comment=None,
+                           sections=None if is_owner else SECTIONS,
+                           section_limit=SECTION_LIMIT, values=request.form,
+                           line=request.form.get("line", ""), line_count=line_count(resume),
+                           line_required=not is_owner, version=resume_version(resume),
+                           **timer_context(spent)), 400
 
 
 @bp.route("/comments/<int:comment_id>/edit", methods=["GET", "POST"])
