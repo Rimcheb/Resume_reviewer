@@ -1,9 +1,12 @@
 """Define the tables and constraints used for new databases and ORM queries."""
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint, func
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
+
+# SQLite CURRENT_TIMESTAMP stores UTC text; Postgres can sort timestamp instants directly.
+CREATED_AT_TYPE = DateTime(timezone=True).with_variant(Text(), "sqlite")
 
 # The choices for Resume.target_field.
 FIELDS = (
@@ -34,7 +37,7 @@ class Resume(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     content = Column(Text, nullable=False)
-    created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    created_at = Column(CREATED_AT_TYPE, nullable=False, server_default=func.current_timestamp())
     target_field = Column(Text, nullable=False, server_default="")
     feedback_request = Column(Text, nullable=False, server_default="")
     share_token = Column(Text)  # set = private: hidden from the feed, readable via its share link
@@ -56,7 +59,7 @@ class Comment(Base):
     content = Column(Text, nullable=False)
     # Set by the resume owner when advice pushes them to exaggerate or invent results.
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")
-    created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    created_at = Column(CREATED_AT_TYPE, nullable=False, server_default=func.current_timestamp())
     review_seconds = Column(Integer)  # time from opening the resume to posting; None for follow-ups
     line_number = Column(Integer)  # resume line the comment is about; None for follow-ups
     line_text = Column(Text)  # that line's text when reviewed, to notice later edits

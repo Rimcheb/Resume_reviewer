@@ -6,7 +6,7 @@ import sqlite3
 import click
 from flask import current_app
 from flask.cli import with_appcontext
-from sqlalchemy import inspect
+from sqlalchemy import Text, inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateColumn
 
@@ -79,6 +79,22 @@ def add_missing_schema(connection, tables, columns, indexes):
         index.create(connection)
 
 
+def upgrade_postgres_timestamps(connection):
+    """Keep historical instants while converting the old text columns."""
+    inspector = inspect(connection)
+    # Text copied from SQLite has no offset and already represents UTC.
+    connection.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+    for table in ("resumes", "comments"):
+        columns = {column["name"]: column["type"] for column in inspector.get_columns(table)}
+        if isinstance(columns["created_at"], Text):
+            connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at DROP DEFAULT")
+            connection.exec_driver_sql(
+                f"ALTER TABLE {table} ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE"
+                " USING created_at::timestamp with time zone"
+            )
+            connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP")
+
+
 @click.command("upgrade-postgres")
 @with_appcontext
 def upgrade_postgres_command():
@@ -91,6 +107,7 @@ def upgrade_postgres_command():
         connection.exec_driver_sql("LOCK TABLE users, resumes, comments, comment_ratings IN SHARE ROW EXCLUSIVE MODE")
         tables = inspect(connection).get_table_names()
         add_missing_schema(connection, tables, missing_columns(connection), missing_indexes(connection))
+        upgrade_postgres_timestamps(connection)
     click.echo("Postgres schema is up to date.")
 
 
