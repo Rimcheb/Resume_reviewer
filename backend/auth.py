@@ -34,6 +34,7 @@ def register():
     display_name = ""
     error = None
     status = 200
+    next_url = safe_next(request.args["next"]) if request.args.get("next") else None
     if request.method == "POST":
         email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
@@ -58,11 +59,11 @@ def register():
                 status = 409
             else:
                 flash("Your account is ready.", "success")
-                return redirect(url_for("auth.login"), code=303)
+                return redirect(url_for("auth.login", next=next_url), code=303)
         if status == 200:
             status = 400
     return render_template("register.html", email=email, display_name=display_name, error=error,
-                           fields=FIELDS, chosen=chosen_fields(request.form)), status
+                           next_url=next_url, fields=FIELDS, chosen=chosen_fields(request.form)), status
 
 
 @bp.before_app_request

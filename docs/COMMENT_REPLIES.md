@@ -9,8 +9,7 @@ The server derives the author from the signed session and the reviewed revision
 from the parent comment. Submitted author/revision values cannot override these.
 A parent must belong to the same résumé, be an original comment, and not be deleted.
 All existing CSRF, text validation, authorship and résumé access rules still apply.
-Future private-sharing changes must protect the reply route along with detail and
-revision routes. Reply edits cannot change parent, author or reviewed revision.
+The reply form and submission use the same audience as the current résumé. Reply edits cannot change parent, author or reviewed revision.
 
 ## Deletion
 
