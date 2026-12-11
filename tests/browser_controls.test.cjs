@@ -50,8 +50,15 @@ test("the review timer unlocks the button and announces the target", () => {
 test("upload controls reject oversized files and preserve the paste mode", () => {
     const limit = 2 * 1024 * 1024;
     const form = eventTarget();
-    const warning = { hidden: true };
-    const file = eventTarget({ dataset: { maxBytes: String(limit) }, files: [], form });
+    const warning = { id: "file-too-big", hidden: true };
+    const attributes = new Map([["aria-describedby", "resume-file-note"]]);
+    const file = eventTarget({
+        dataset: { maxBytes: String(limit) },
+        files: [],
+        form,
+        getAttribute(name) { return attributes.get(name) ?? null; },
+        setAttribute(name, value) { attributes.set(name, String(value)); }
+    });
     Object.defineProperty(file, "value", {
         set(value) {
             assert.equal(value, "");
