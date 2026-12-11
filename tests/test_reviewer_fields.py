@@ -35,7 +35,7 @@ class ReviewerFieldTests(unittest.TestCase):
 
     def test_aliases_rank_first_and_cards_say_so(self):
         page = self.client.get('/resumes').get_data(as_text=True)
-        titles = re.findall(r'<h3><a [^>]*>([^<]*)</a></h3>', page)
+        titles = re.findall(r'<h2><a [^>]*>([^<]*)</a></h2>', page)
         self.assertEqual(set(titles[:2]), {'SWE', 'Software Engineering intern'})  # both ahead of 8 newer Research ones
         self.assertEqual(page.count('In your fields</span>'), 2)
         self.assertIn('Outside your fields</span>', page)

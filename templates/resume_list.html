@@ -29,7 +29,7 @@
            aria-label="{{ title }} résumé, submitted {{ resume.created_at | readable_date }}, item {{ loop.index }}">{{ title }}</a></h2>
     {% if resume.user_id == g.user.id %}<span class="badge">Your résumé</span>{% endif %}
     {% if preferred %}<span class="badge">{{ "In your fields" if resume.in_your_fields else "Outside your fields" }}</span>{% endif %}
-    <p class="note">Submitted <time datetime="{{ resume.created_at | replace(' ', 'T') }}Z" title="{{ resume.created_at }} UTC">{{ resume.created_at | readable_date }}</time></p>
+    <p class="note">Submitted <time title="{{ resume.created_at }} UTC" datetime="{{ resume.created_at | replace(' ', 'T') }}Z">{{ resume.created_at | readable_date }}</time></p>
     <p>{{ "Peer feedback received" if resume.has_peer_feedback else "Awaiting peer feedback" }}</p>
     {% if resume.feedback_request %}
     <p><strong>Requested feedback</strong></p>

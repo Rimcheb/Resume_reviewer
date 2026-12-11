@@ -69,7 +69,7 @@ class RatingButtonStateTests(unittest.TestCase):
         page = self.get(f'/resumes/{self.resume}')
         self.assertIn(f'id="comment-{self.rated}" tabindex="-1"', page)
         self.assertIn('id="line-1" tabindex="-1"', page)
-        utc_time = r'<time datetime="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
+        utc_time = r'<time [^>]*datetime="\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"'
         self.assertGreaterEqual(len(re.findall(utc_time, page)), 2)
         self.assertRegex(self.get('/my-resumes'), utc_time)
 
