@@ -29,8 +29,7 @@ old database to a new path and supports repeatable upgrades. Stop writes during
 deployment. Rollback requires restoring that backup and matching earlier code;
 newer writes after backup require separate recovery.
 
-This PR is stacked on draft PR #116, with its earlier dependencies. It does not
-enable Quill, merge the stack, or deploy anything. Other storage backends need the
+Direct replies from #117 are included with revision history in PR #116. Other storage backends need the
 optional parent_id create_comment argument and equivalent grouping/deletion rules.
 
 ## Validation

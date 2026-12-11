@@ -21,8 +21,8 @@ plain-text newlines and consistent document spacing instead of collapsing them.
 
 ## Dependencies and validation
 
-Draft PR stacked on the combined backend integration (PR #120). No new migration
-beyond schema 7. The six tests in `tests/test_preview.py` cover preserved
+Preview from #121 is included in the upload integration PR (#120), which builds
+on reviewer profiles (#119) and uses schema version 7. The tests in `tests/test_preview.py` cover preserved
 state, plain/HTML rendering, final-render parity, owner permissions, feature flag,
 validation/CSRF/authentication, file import and no-save/no-revision behavior.
 
