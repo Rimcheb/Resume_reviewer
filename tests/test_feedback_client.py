@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from flask import g
 from backend.app import create_app
@@ -55,3 +55,18 @@ class FeedbackClientTests(unittest.TestCase):
     def test_configured_service_requires_a_key(self):
         with self.assertRaises(RuntimeError):
             FeedbackClient('http://feedback:10000', '')
+
+    def test_web_readiness_sends_the_key_without_a_user_and_handles_rejection(self):
+        web = self.app.test_client()
+        with patch('backend.feedback_client.urlopen', return_value=io.BytesIO(b'{"status": "ready"}')) as send:
+            self.assertEqual(web.get('/ready').status_code, 200)
+        sent = send.call_args.args[0]
+        self.assertEqual(sent.full_url, 'http://feedback:10000/service-ready')
+        self.assertEqual(sent.get_header('Authorization'), 'Bearer test-api-key')
+        self.assertIsNone(sent.get_header('X-user-id'))
+
+        for status in (401, 403, 404):
+            with self.subTest(status=status):
+                error = HTTPError(sent.full_url, status, 'Probe rejected', None, io.BytesIO())
+                with patch('backend.feedback_client.urlopen', side_effect=error):
+                    self.assertEqual(web.get('/ready').status_code, 503)

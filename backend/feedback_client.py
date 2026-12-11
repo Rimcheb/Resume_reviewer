@@ -21,13 +21,13 @@ class FeedbackClient:
         self.url = url.rstrip("/")
         self.key = key
 
-    def request(self, method, path, data=None, missing_ok=False, health=False):
-        headers = {"Accept": "application/json"}
-        if not health:
+    def request(self, method, path, data=None, missing_ok=False, service_probe=False):
+        headers = {"Accept": "application/json", "Authorization": "Bearer " + self.key}
+        if not service_probe:
             user = getattr(g, "user", None)
             if user is None:
                 abort(401)
-            headers.update(Authorization="Bearer " + self.key, **{"X-User-ID": str(user["id"])})
+            headers["X-User-ID"] = str(user["id"])
             tokens = session.get("share_tokens", ())
             if tokens:
                 headers["X-Share-Tokens"] = ",".join(tokens)
@@ -40,6 +40,8 @@ class FeedbackClient:
         except HTTPError as error:
             status = error.code
             error.close()
+            if service_probe:
+                raise FeedbackUnavailable() from None
             if status == 404 and missing_ok:
                 return None
             if status in (400, 403, 404):
@@ -50,9 +52,10 @@ class FeedbackClient:
 
     def is_ready(self):
         try:
-            return self.request("GET", "/ready", health=True).get("status") == "ready"
+            result = self.request("GET", "/service-ready", service_probe=True)
         except FeedbackUnavailable:
             return False
+        return isinstance(result, dict) and result.get("status") == "ready"
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None):
         return self.request("POST", "/api/resumes", dict(
