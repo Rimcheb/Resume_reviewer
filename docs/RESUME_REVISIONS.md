@@ -12,10 +12,10 @@ an older client is recorded as unknown rather than guessed. Comment edits retain
 the original association; validation errors retain the submitted revision.
 
 Comments link to the reviewed snapshot and indicate when a later edit exists.
-Historical pages apply the current authenticated-member access policy, validate
-the résumé/revision pairing, and sanitize rich text using the existing renderer.
-Deleting a résumé removes its comments, ratings and snapshots atomically. Future
-private-sharing changes must apply the same access helper to historical routes.
+Historical pages use the same audience as the current résumé. For a private
+résumé, only the owner and members with its current share link can view history.
+Each page checks the résumé/revision pairing and sanitizes rich text. Deleting
+a résumé removes its comments, ratings and snapshots atomically.
 
 ## Migration and deployment
 

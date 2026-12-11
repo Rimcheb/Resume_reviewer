@@ -73,6 +73,29 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(review['revision_id'], int(viewed))
             self.assertEqual(review['line_text'], 'Resume text')
 
+    def test_history_and_replies_follow_current_private_audience(self):
+        resume_id = self.resume['id']
+        with self.app.app_context():
+            revision = database.get_current_revision(resume_id)
+            comment = database.list_comments(resume_id)[0]
+            database.update_resume(resume_id, 'Resume text', 'Software', '', share_token='shared')
+            self.assertEqual(database.get_current_revision(resume_id)['id'], revision['id'])
+
+        pages = [f'/resumes/{resume_id}/revisions/{revision["id"]}',
+                 f'/comments/{comment["id"]}/reply']
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 200)
+        self.login(self.peer['id'])
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 404)
+        self.client.get('/r/shared')
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 200)
+        with self.app.app_context():
+            database.replace_share_link(resume_id, self.owner['id'])
+        for page in pages:
+            self.assertEqual(self.client.get(page).status_code, 404)
+
     def test_noop_edits_do_not_create_versions_and_context_changes_do(self):
         with self.app.app_context():
             original = database.get_current_revision(self.resume['id'])

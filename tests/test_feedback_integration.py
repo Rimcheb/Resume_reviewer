@@ -16,7 +16,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
     def test_imported_replacement_stays_plain_and_snapshots_only_on_save(self):
         self.app.config['RICH_TEXT_ENABLED'] = True
         with self.app.app_context():
-            record = database.create_resume(self.owner['id'], '<p><strong>Original</strong></p>', 'Software engineering', '', 'html')
+            record = database.create_resume(self.owner['id'], '<p><strong>Original</strong></p>', 'Software engineering', '', content_format='html')
             original_revision = database.get_current_revision(record['id'])
             comment = database.create_comment(record['id'], self.other['id'], 'About the original', revision_id=original_revision['id'])
         result = self.post(f'/resumes/{record["id"]}/import', data={'content_format': 'html', 'resume': '<p>Draft</p>'}, payload=fixtures.docx_bytes())
@@ -41,6 +41,14 @@ class FeedbackIntegrationTests(unittest.TestCase):
         page = result.get_data(as_text=True)
         self.assertIn('name="content_format" value="html"', page)
         self.assertIn('&lt;p&gt;Keep draft&lt;/p&gt;', page)
+
+    def test_import_failure_uses_plain_for_an_unknown_draft_format(self):
+        result = self.post(data={'content_format': 'unknown', 'resume': 'Keep my draft'},
+                           filename='bad.pdf', payload=b'bad')
+        self.assertEqual(result.status_code, 400)
+        page = result.get_data(as_text=True)
+        self.assertIn('name="content_format" value="plain"', page)
+        self.assertIn('Keep my draft', page)
 
     def test_complete_v2_upgrade_preserves_accounts_ratings_and_unknown_history(self):
         with closing(sqlite3.connect(self.app.config['DATABASE'])) as connection:
