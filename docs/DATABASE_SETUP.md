@@ -1,13 +1,12 @@
-# Database foundation
+# SQLite setup, backup, and restore
 
-backend/models.py is the source of truth. schema.sql is historical reference only.
-Install requirements.txt, set DATABASE_PATH to a writable SQLite filename, and run
-`flask --app app init-db`. Startup does not create tables; init-db refuses an
-existing database without changing its rows. Do not run schema.sql manually.
+Follow the [README quick start](../README.md#quick-start) to set `SECRET_KEY`
+and run `init-db` for a new SQLite database. Set `DATABASE_PATH` before running
+the command if you want a different location from `instance/resume_reviewer.sqlite`.
 
-Display names are implemented separately in #112, already merged into the later
-backend branch. Keep that migration when integrating the stack; do not duplicate
-it in this foundation step.
+`backend/models.py` defines the tables. Startup does not create them, and
+`init-db` refuses a database that already has tables. To move an existing
+database forward, use `upgrade-db` with a fresh backup filename.
 
 ## Backup and restore
 
