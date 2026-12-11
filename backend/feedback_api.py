@@ -99,12 +99,14 @@ def create_app(config=None):
 
     @app.before_request
     def authenticate_web_service():
-        if request.endpoint in ("health", "ready"):
+        readiness_probe = request.endpoint == "ready"
+        # Container health checks need no credentials. The web probe sends its key.
+        if request.endpoint == "health" or (readiness_probe and "Authorization" not in request.headers):
             return
         expected = "Bearer " + app.config["FEEDBACK_API_KEY"]
         if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected.encode()):
             abort(401)
-        if request.endpoint == "service_ready":
+        if readiness_probe:
             return
         try:
             user_id = int(request.headers.get("X-User-ID", ""))
@@ -127,7 +129,6 @@ def create_app(config=None):
     def health():
         return {"status": "ok", "service": "feedback"}
 
-    @app.get("/service-ready", endpoint="service_ready")
     @app.get("/ready")
     def ready():
         ready = database.is_ready()

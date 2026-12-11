@@ -48,10 +48,8 @@ class FeedbackAPITests(unittest.TestCase):
     def test_service_readiness_checks_key_without_a_user_session(self):
         for key, expected in (('wrong', 401), ('test-internal-key', 200)):
             with self.subTest(key=key):
-                response = self.client.get('/service-ready', headers={'Authorization': f'Bearer {key}'})
+                response = self.client.get('/ready', headers={'Authorization': f'Bearer {key}'})
                 self.assertEqual(response.status_code, expected)
-
-        self.assertEqual(self.client.get('/service-ready').status_code, 401)
 
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()

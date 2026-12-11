@@ -21,9 +21,9 @@ class FeedbackClient:
         self.url = url.rstrip("/")
         self.key = key
 
-    def request(self, method, path, data=None, missing_ok=False, service_probe=False):
+    def request(self, method, path, data=None, missing_ok=False, health=False):
         headers = {"Accept": "application/json", "Authorization": "Bearer " + self.key}
-        if not service_probe:
+        if not health:
             user = getattr(g, "user", None)
             if user is None:
                 abort(401)
@@ -40,11 +40,9 @@ class FeedbackClient:
         except HTTPError as error:
             status = error.code
             error.close()
-            if service_probe:
-                raise FeedbackUnavailable() from None
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404):
+            if not health and status in (400, 403, 404):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -52,10 +50,10 @@ class FeedbackClient:
 
     def is_ready(self):
         try:
-            result = self.request("GET", "/service-ready", service_probe=True)
+            response = self.request("GET", "/ready", health=True)
         except FeedbackUnavailable:
             return False
-        return isinstance(result, dict) and result.get("status") == "ready"
+        return isinstance(response, dict) and response.get("status") == "ready"
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None):
         return self.request("POST", "/api/resumes", dict(
