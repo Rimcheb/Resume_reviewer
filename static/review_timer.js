@@ -6,12 +6,16 @@ const minimum = Number(timer.dataset.min), target = Number(timer.dataset.target)
 function tick() {
     const seconds = (Date.now() - start) / 1000;
     button.disabled = seconds < minimum;
+    let message;
     if (seconds < minimum) {
-        timer.textContent = `Post available in ${Math.ceil((minimum - seconds) / 60)} min. Aim for about ${target / 60} min.`;
+        message = `Post available in ${Math.ceil((minimum - seconds) / 60)} min. Aim for about ${target / 60} min.`;
     } else if (seconds < target) {
-        timer.textContent = `About ${Math.ceil((target - seconds) / 60)} min left of the ${target / 60}-minute target.`;
+        message = `About ${Math.ceil((target - seconds) / 60)} min left of the ${target / 60}-minute target.`;
     } else {
-        timer.textContent = `${target / 60}-minute target reached. Keep going for a deep review, or post when ready.`;
+        message = `${target / 60}-minute target reached. Keep going for a deep review, or post when ready.`;
+    }
+    if (timer.textContent !== message) {
+        timer.textContent = message;
     }
 }
 tick();

@@ -40,15 +40,20 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             return database.list_comments(self.resume)
 
-    def test_early_post_keeps_draft_and_a_locked_countdown(self):
+    def test_early_post_keeps_draft_for_retry_without_javascript(self):
         self.open_minutes_ago(4)
         response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         page = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 400)
         self.assertIn('My draft', page)
         self.assertIn('id="review-timer"', page)
-        self.assertIn('disabled>Post comment', page)
+        self.assertIn('<button type="submit">Post comment</button>', page)
         self.assertEqual(self.comments(), [])
+
+        self.open_minutes_ago(6)
+        response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(len(self.comments()), 1)
 
     def test_failed_save_leaves_the_timer_so_a_retry_posts_once(self):
         self.open_minutes_ago(6)

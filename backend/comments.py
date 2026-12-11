@@ -34,9 +34,8 @@ def review_started(resume_id):
 
 
 def timer_context(elapsed):
-    """Template values for the review countdown; locked until the minimum has passed."""
-    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS,
-            "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
+    """Template values for the optional browser countdown."""
+    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS}
 
 
 def review_seconds(resume_id):
@@ -143,7 +142,7 @@ def create(resume_id):
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
     if error is not None:
-        # The draft is kept; an early review also keeps the countdown, with posting still locked.
+        # Keep the draft and countdown so a reviewer can try again.
         return render_template("comment_form.html", resume=resume, content=content or "",
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
                                sections=None if is_owner else SECTIONS,

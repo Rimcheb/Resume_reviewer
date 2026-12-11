@@ -20,7 +20,7 @@
     <p class="note">Up to {{ comment_limit }} characters. {% if resume.share_token %}Only the owner and signed-in people who have the share link can read comments.{% else %}All signed-in members can read comments.{% endif %}</p>
     {% endif %}
     {% include "review_timer.html" %}
-    <button type="submit"{% if locked %} disabled{% endif %}>{{ "Save changes" if comment else "Post comment" }}</button>
+    <button type="submit">{{ "Save changes" if comment else "Post comment" }}</button>
 </form>
 <p class="after-card"><a href="{{ url_for('resumes.detail', resume_id=resume.id) }}">Back to resume</a></p>
 {% endblock %}
