@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import abort, g, session
+from werkzeug.exceptions import Forbidden
 
 
 class FeedbackUnavailable(Exception):
@@ -54,9 +55,13 @@ class FeedbackClient:
         except FeedbackUnavailable:
             return False
 
-    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None):
-        return self.request("POST", "/api/resumes", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token))
+    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, free_posts=None):
+        # The service applies its own posting allowance.
+        try:
+            return self.request("POST", "/api/resumes", dict(
+                content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token))
+        except Forbidden:
+            return None
 
     def get_resume_by_token(self, token):
         return self.request("POST", "/api/shared-resume", {"token": token}, missing_ok=True)
