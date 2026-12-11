@@ -40,14 +40,6 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             return database.list_comments(self.resume)
 
-    def test_head_does_not_start_a_review(self):
-        response = self.client.head(f'/resumes/{self.resume}')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.mimetype, 'text/html')
-        self.assertEqual(response.data, b'')
-        with self.app.app_context():
-            self.assertIsNone(database.get_review_start(self.resume, self.peer))
-
     def test_early_post_keeps_draft_and_a_locked_countdown(self):
         self.open_minutes_ago(4)
         response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
@@ -74,6 +66,13 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
+    def test_head_does_not_start_a_review(self):
+        response = self.client.head(f'/resumes/{self.resume}')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, 'text/html')
+        self.assertEqual(response.data, b'')
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
 if __name__ == '__main__':
     unittest.main()
