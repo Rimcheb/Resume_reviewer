@@ -60,6 +60,27 @@ jobs:
       - name: Run the test suite
         run: python -W error::ResourceWarning -m unittest discover -s tests -v
 
+  windows_uploads:
+    name: Windows upload tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies in a virtual environment
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .venv/Scripts/python.exe -m pip install -r requirements.txt
+      - name: Test upload forms, file parsing, and Windows worker limits
+        run: .venv/Scripts/python.exe -W error::ResourceWarning -m unittest discover -s tests -p "test_upload*.py" -v
+
+
   docker:
     name: Docker build
     needs: tests
