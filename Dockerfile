@@ -5,4 +5,4 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 EXPOSE 10000
-CMD ["sh", "-c", "exec waitress-serve --call --listen=0.0.0.0:${PORT:-10000} --threads=1 app:create_app"]
+CMD ["sh", "-c", "exec waitress-serve --call --listen=0.0.0.0:${PORT:-10000} --threads=1 backend.app:create_app"]
