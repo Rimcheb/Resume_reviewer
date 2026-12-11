@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from flask import g
 from backend.app import create_app
@@ -55,3 +55,20 @@ class FeedbackClientTests(unittest.TestCase):
     def test_configured_service_requires_a_key(self):
         with self.assertRaises(RuntimeError):
             FeedbackClient('http://feedback:10000', '')
+
+    def test_upstream_readiness_rejection_makes_the_web_app_unready(self):
+        web = self.app.test_client()
+        for status in (400, 403, 404):
+            error = HTTPError('http://feedback:10000/ready', status, 'Upstream error', {}, io.BytesIO())
+            with self.subTest(status=status), patch('backend.feedback_client.urlopen', side_effect=error):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), (503, {'status': 'unavailable'}))
+        self.assertEqual(web.get('/health').status_code, 200)
+
+    def test_wrong_readiness_payload_makes_the_web_app_unready(self):
+        web = self.app.test_client()
+        for body in (b'null', b'[]', b'{"status":"ok"}', b'{"status":"ready"}'):
+            expected = (200, {'status': 'ready'}) if body == b'{"status":"ready"}' else (503, {'status': 'unavailable'})
+            with self.subTest(body=body), patch('backend.feedback_client.urlopen', return_value=io.BytesIO(body)):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), expected)

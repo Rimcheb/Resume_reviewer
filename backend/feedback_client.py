@@ -42,7 +42,7 @@ class FeedbackClient:
             error.close()
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404):
+            if not health and status in (400, 403, 404):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -50,9 +50,10 @@ class FeedbackClient:
 
     def is_ready(self):
         try:
-            return self.request("GET", "/ready", health=True).get("status") == "ready"
+            response = self.request("GET", "/ready", health=True)
         except FeedbackUnavailable:
             return False
+        return isinstance(response, dict) and response.get("status") == "ready"
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None):
         return self.request("POST", "/api/resumes", dict(
