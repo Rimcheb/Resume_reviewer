@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import abort, g, session
+from werkzeug.exceptions import BadRequest, Conflict
 
 
 class FeedbackUnavailable(Exception):
@@ -42,7 +43,7 @@ class FeedbackClient:
             error.close()
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404):
+            if status in (400, 403, 404, 409):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -82,12 +83,16 @@ class FeedbackClient:
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
-    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
+    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                       review_started_at=None):
         # The service reads its own review timer when it saves the comment.
         fields = {"content": content}
         if line_number is not None:
             fields.update(line_number=line_number, line_text=line_text)
-        return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
+        try:
+            return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
+        except (BadRequest, Conflict):
+            return None
 
     def list_comments(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}/comments")
