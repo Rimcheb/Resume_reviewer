@@ -37,7 +37,7 @@ class ReviewCreditTests(unittest.TestCase):
         mine = database.create_resume(self.me, 'Mine', 'Research', '')['id']
         database.delete_resume(mine)
         self.assertEqual(self.balance(), {'given': 0, 'posted': 1})
-        self.assertNotIn('You can post ', client.get('/account').text)
+        self.assertNotIn('more resume', client.get('/account').text)
         self.assertEqual(client.get('/resumes/new').status_code, 403)
 
     def test_withdrawing_every_comment_removes_the_credit_owner_deleting_keeps_it(self):
