@@ -1,6 +1,7 @@
 """Validate resume submissions and serve pages for authenticated members."""
 
 import re
+import secrets
 import time
 from urllib.parse import urlsplit, parse_qs
 
@@ -23,7 +24,7 @@ from backend.comments import (
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.fields import normalize_field
-from backend.permissions import require_owner
+from backend.permissions import grant_shared_view, require_owner, require_viewer
 from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
 
 bp = Blueprint("resumes", __name__)
@@ -72,6 +73,16 @@ def wants_upload(upload):
     """Use the selected mode; older forms indicate an upload by supplying a file."""
     mode = request.form.get("input_mode")
     return mode == "upload" or (mode is None and upload is not None and bool(upload.filename))
+
+
+def chosen_share_token(current=None):
+    """Keep (or create) a share token when Private is ticked; None makes the resume public."""
+    choice = request.form.get("private", "0")
+    if choice not in ("0", "1"):
+        abort(400)
+    if choice == "0":
+        return None
+    return current or secrets.token_urlsafe(16)
 
 
 def resumes_allowed(user_id):
@@ -130,7 +141,8 @@ def create():
     if error is not None:
         return submission_form(content, target_field, feedback_request, error, content_format=content_format), 400
     resume = database.create_resume(
-        g.user["id"], content, redact(target_field.strip()), redact(feedback_request), content_format
+        g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
+        share_token=chosen_share_token(), content_format=content_format,
     )
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
@@ -142,6 +154,7 @@ def detail(resume_id):
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
+    require_viewer(resume)
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
@@ -182,14 +195,44 @@ def edit(resume_id):
         error = submission_error(content, target_field, feedback_request, content_format)
         if error is not None:
             return submission_form(content, target_field, feedback_request, error, resume, content_format), 400
+        privacy = {}
+        if "private" in request.form:
+            token = chosen_share_token(resume["share_token"])
+            if token != resume["share_token"]:
+                privacy["share_token"] = token
         changed = database.update_resume(resume_id, content, redact(target_field.strip()),
-                                         redact(feedback_request), content_format)
+                                         redact(feedback_request), content_format=content_format, **privacy)
         if not changed:
             abort(404)
         flash("Resume updated. Existing comments were kept.")
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
                            resume["feedback_request"], resume=resume, content_format=resume["content_format"])
+
+
+@bp.post("/resumes/<int:resume_id>/share-link")
+@login_required
+def replace_share_link(resume_id):
+    """Swap a private resume's link in one update: the old link stops working, it stays private."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_owner(resume["user_id"])
+    if not database.replace_share_link(resume_id, g.user["id"]):
+        abort(400)
+    flash("New share link created. The old link no longer works.")
+    return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
+
+
+@bp.get("/r/<token>")
+@login_required
+def shared(token):
+    """Open a private resume from its share link and remember access in this browser."""
+    resume = database.get_resume_by_token(token) if len(token) <= 64 else None
+    if resume is None:
+        abort(404)
+    grant_shared_view(token)
+    return redirect(url_for("resumes.detail", resume_id=resume["id"]))
 
 
 @bp.get("/resumes/<int:resume_id>/delete")

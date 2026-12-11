@@ -45,6 +45,19 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
             self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
 
+    def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<p>Original</p>', content_format='html')
+        created = self.call('POST', '/api/resumes', dict(fields, share_token='private-link'))
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/resumes/{created.json["id"]}'
+        edited = self.call('PATCH', path, dict(fields, content='<p>Updated</p>'))
+        self.assertEqual(edited.status_code, 200)
+        saved = self.call('GET', path).json
+        self.assertEqual(saved['content'], '<p>Updated</p>')
+        self.assertEqual(saved['content_format'], 'html')
+        self.assertEqual(saved['share_token'], 'private-link')
+
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
         path = f'/api/resumes/{record["id"]}'
@@ -63,6 +76,19 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(len(self.call('GET', '/api/resumes?mine=1').json), 1)
         self.assertEqual(self.call('PATCH', path, {**self.fields, 'content': 'Updated text'}).status_code, 200)
         self.assertEqual(self.call('GET', path).json['content'], 'Updated text')
+
+    def test_only_the_owner_can_replace_a_private_link(self):
+        resume = self.resume()
+        path = f'/api/resumes/{resume["id"]}'
+        self.assertFalse(self.call('POST', path + '/share-link').json['changed'])
+        self.call('PATCH', path, {**self.fields, 'share_token': 'original'})
+        denied = self.call('POST', path + '/share-link', user=self.peer)
+        self.assertEqual(denied.status_code, 404)
+        self.assertTrue(self.call('POST', path + '/share-link').json['changed'])
+        updated = self.call('GET', path).json
+        self.assertTrue(updated['share_token'])
+        self.assertNotEqual(updated['share_token'], 'original')
+        self.assertEqual(updated['content'], resume['content'])
 
     def test_comments_ratings_names_and_deletion(self):
         resume = self.resume()

@@ -17,7 +17,7 @@
     {% else %}
     <label for="comment">Your comment</label>
     <textarea id="comment" name="comment" rows="5" maxlength="{{ comment_limit }}" required>{{ content }}</textarea>
-    <p class="note">Up to {{ comment_limit }} characters. All authenticated members can read comments.</p>
+    <p class="note">Up to {{ comment_limit }} characters. {% if resume.share_token %}Only the owner and signed-in people who have the share link can read comments.{% else %}All signed-in members can read comments.{% endif %}</p>
     {% endif %}
     {% include "review_timer.html" %}
     <button type="submit"{% if locked %} disabled{% endif %}>{{ "Save changes" if comment else "Post comment" }}</button>

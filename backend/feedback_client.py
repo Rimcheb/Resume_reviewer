@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from flask import abort, g
+from flask import abort, g, session
 
 
 class FeedbackUnavailable(Exception):
@@ -28,6 +28,9 @@ class FeedbackClient:
             if user is None:
                 abort(401)
             headers.update(Authorization="Bearer " + self.key, **{"X-User-ID": str(user["id"])})
+            tokens = session.get("share_tokens", ())
+            if tokens:
+                headers["X-Share-Tokens"] = ",".join(tokens)
         body = None if data is None else json.dumps(data).encode("utf-8")
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -51,9 +54,13 @@ class FeedbackClient:
         except FeedbackUnavailable:
             return False
 
-    def create_resume(self, user_id, content, target_field, feedback_request, content_format="plain"):
+    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
         return self.request("POST", "/api/resumes", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request, content_format=content_format))
+            content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token,
+            content_format=content_format))
+
+    def get_resume_by_token(self, token):
+        return self.request("POST", "/api/shared-resume", {"token": token}, missing_ok=True)
 
     def get_resume_by_id(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
@@ -63,9 +70,16 @@ class FeedbackClient:
                                field=target_field, limit=limit, offset=offset, preferred=int(bool(preferred_fields))))
         return self.request("GET", "/api/resumes?" + query)
 
-    def update_resume(self, resume_id, content, target_field, feedback_request, content_format="plain"):
-        return self.request("PATCH", f"/api/resumes/{resume_id}", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request, content_format=content_format))["changed"]
+    def replace_share_link(self, resume_id, owner_id):
+        # The service obtains the owner ID from the authenticated request.
+        return self.request("POST", f"/api/resumes/{resume_id}/share-link")["changed"]
+
+    def update_resume(self, resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
+        fields = dict(content=content, target_field=target_field, feedback_request=feedback_request,
+                      content_format=content_format)
+        if share_token is not ...:
+            fields["share_token"] = share_token
+        return self.request("PATCH", f"/api/resumes/{resume_id}", fields)["changed"]
 
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
