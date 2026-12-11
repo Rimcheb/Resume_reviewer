@@ -65,6 +65,48 @@ class RatingButtonStateTests(unittest.TestCase):
         self.assertEqual(self.pressed(unrated, 'helpful', 0), (False, 'Not helpful'))
         self.assertNotIn('name="specific"', unrated)  # specificity is asked only after rating
 
+    def test_owner_updates_feedback_and_removes_only_the_rating(self):
+        path = f'/resumes/{self.resume}'
+        actions = f'/comments/{self.rated}'
+        owner = self.app.test_client()
+        peer = self.app.test_client()
+        with owner.session_transaction() as session:
+            session['user_id'] = self.owner
+        with peer.session_transaction() as session:
+            session['user_id'] = self.peer
+
+        denied = peer.post(actions + '/specificity', data={'specific': '1'})
+        self.assertEqual(denied.status_code, 403)
+        review = self.comment_html(peer.get(path).text, self.rated)
+        self.assertIn('Owner rated this helpful and vague.', review)
+
+        no_rating = owner.post(f'/comments/{self.unrated}/specificity', data={'specific': '1'})
+        self.assertEqual(no_rating.status_code, 400)
+        self.assertIn('Rate whether it was helpful first.', no_rating.text)
+        updates = [
+            ('/specificity', {'specific': '1'}),
+            ('/applied', {'applied': '1'}),
+            ('/exaggeration', {'flagged': '1'}),
+        ]
+        for endpoint, fields in updates:
+            with self.subTest(endpoint=endpoint):
+                response = owner.post(actions + endpoint, data=fields)
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.location, f'{path}#comment-{self.rated}')
+
+        review = self.comment_html(peer.get(path).text, self.rated)
+        self.assertIn('Owner rated this helpful and specific.', review)
+        self.assertIn('The owner applied this advice.', review)
+        self.assertIn('The owner says this advice pushes them to exaggerate.', review)
+
+        removed = owner.post(actions + '/rating/delete')
+        self.assertEqual(removed.status_code, 303)
+        review = self.comment_html(peer.get(path).text, self.rated)
+        self.assertNotIn('Owner rated this', review)
+        self.assertIn('Advice 0', review)
+        self.assertIn('The owner applied this advice.', review)
+        self.assertIn('The owner says this advice pushes them to exaggerate.', review)
+
     def test_list_titles_hide_database_ids(self):
         page = self.get('/my-resumes')
         self.assertIn('>Research</a>', page)
