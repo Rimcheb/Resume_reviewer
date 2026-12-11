@@ -64,6 +64,19 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('PATCH', path, {**self.fields, 'content': 'Updated text'}).status_code, 200)
         self.assertEqual(self.call('GET', path).json['content'], 'Updated text')
 
+    def test_head_returns_get_status_and_type_without_a_body(self):
+        resume = self.resume()
+        path = f'/api/resumes/{resume["id"]}'
+        comment = self.call('POST', path + '/comments', {'content': 'My follow-up'}).json
+        for url in (path, path + '/comments', f'/api/comments/{comment["id"]}'):
+            with self.subTest(url=url):
+                get = self.call('GET', url, user=self.peer)
+                head = self.call('HEAD', url, user=self.peer)
+                self.assertEqual(get.status_code, 200)
+                self.assertEqual(head.status_code, get.status_code)
+                self.assertEqual(head.content_type, get.content_type)
+                self.assertEqual(head.data, b'')
+
     def test_only_the_owner_can_replace_a_private_link(self):
         resume = self.resume()
         path = f'/api/resumes/{resume["id"]}'
