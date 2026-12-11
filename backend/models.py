@@ -94,7 +94,11 @@ class ReviewCredit(Base):
     id = Column(Integer, primary_key=True)
     reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     resume_id = Column(Integer)
-    __table_args__ = (UniqueConstraint("reviewer_id", "resume_id"),)  # NULLs never clash
+    __table_args__ = (
+        UniqueConstraint("reviewer_id", "resume_id"),  # NULLs never clash
+        Index("ix_review_credits_resume_id", "resume_id",
+              sqlite_where=resume_id.is_not(None), postgresql_where=resume_id.is_not(None)),
+    )
 
 
 class CommentRating(Base):
