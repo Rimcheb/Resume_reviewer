@@ -133,7 +133,7 @@ def login():
                 session["user_id"] = user["id"]
                 return redirect(next_url, code=303)
         error = "Email or password is incorrect."
-    status = 401 if error else 200
+    status = 400 if error else 200
     return render_template("login.html", email=email, error=error, next_url=next_url), status
 
 

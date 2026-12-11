@@ -36,5 +36,5 @@ class AuthTests(unittest.TestCase):
         result=self.post('/register',{'email':'invalid','password':'long-password'})
         self.assertEqual(result.status_code,400)
         self.assertIn('class="message-error"',result.get_data(as_text=True))
-        self.assertEqual(self.post('/login',{'email':'missing@example.com','password':'long-password'}).status_code,401)
+        self.assertEqual(self.post('/login',{'email':'missing@example.com','password':'long-password'}).status_code,400)
         self.assertEqual(self.client.post('/register',data={'email':'x@example.com','password':'long-password'}).status_code,400)
