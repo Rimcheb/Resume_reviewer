@@ -42,6 +42,8 @@ class Resume(Base):
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_resumes_created_at_id", "created_at", "id"),
         Index("ix_resumes_user_created_at_id", "user_id", "created_at", "id"),
+        Index("ix_resumes_share_token", "share_token",
+              sqlite_where=share_token.is_not(None), postgresql_where=share_token.is_not(None)),
     )
 
 
