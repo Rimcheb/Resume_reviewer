@@ -50,10 +50,10 @@
     <div class="card feedback">
     <section class="editor" aria-labelledby="comments-heading">
         <h2 id="comments-heading">Discussion</h2>
-        <p>Comments are shown with the current resume and may refer to an earlier version.</p>
+        <p>When the reviewed version is known, you can open it from the comment.</p>
         <ul class="comment-list" role="list">
             {% for comment in comments %}
-            <li>
+            <li{% if comment.parent_id %} class="comment-reply"{% endif %}>
                 <article class="comment" id="comment-{{ comment.id }}">
                     <p class="comment-author"><a href="{{ url_for('ratings.reviewer', user_id=comment.author_id) }}">{{ comment.author_display_name }}</a> <span class="note">(reviewer #{{ comment.author_id }})</span>{% if comment.author_id == resume.user_id %} <span class="owner-badge">Owner</span>{% endif %}
                         — <time title="{{ comment.created_at }} UTC">{{ comment.created_at | readable_date }}</time>
@@ -65,10 +65,22 @@
                         {% else %}
                         <span class="note">Was about line {{ comment.line_number }}, which has changed since: “{{ comment.line_text }}”</span>
                         {% endif %}{% endif %}</p>
+                    {% if comment.parent_id %}
+                    <p>Reply to <a href="#comment-{{ comment.parent_id }}">original comment</a></p>
+                    {% endif %}
+                    {% if comment.revision_id %}
+                    <p>
+                        {% if current_revision and comment.revision_id != current_revision.id %}This feedback refers to an earlier version. {% endif %}
+                        <a href="{{ url_for('resumes.revision', resume_id=resume.id, revision_id=comment.revision_id) }}">View reviewed version</a>
+                    </p>
+                    {% else %}
+                    <p>Reviewed version unknown.</p>
+                    {% endif %}
                     {% if comment.review_seconds and comment.review_seconds >= deep_review %}
                     <p class="badge">Deep review ({{ deep_review // 60 }}+ minutes)</p>
                     {% endif %}
                     <div class="comment-text">{{ comment.content }}</div>
+                    {% if not comment.is_deleted %}
                     {% if comment.applied %}
                     <p>✓ The owner applied this advice.</p>
                     {% endif %}
@@ -131,6 +143,8 @@
                     <p><a href="{{ url_for('comments.edit', comment_id=comment.id) }}">Edit comment</a></p>
                     <p><a class="button-danger" href="{{ url_for('comments.confirm_delete', comment_id=comment.id) }}">Delete comment</a></p>
                     {% endif %}
+                    {% if not comment.parent_id %}<p><a href="{{ url_for('comments.reply', comment_id=comment.id) }}">Reply to this comment</a></p>{% endif %}
+                    {% endif %}
                 </article>
             </li>
             {% else %}
@@ -144,6 +158,9 @@
         <h3 id="write-comment-heading">Add a follow-up</h3>
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_revision %}
+            <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
+            {% endif %}
             {% with line_required=False %}{% include "line_field.html" %}{% endwith %}
             <label for="comment">Your follow-up</label>
             <p id="comment-instructions" class="note">Reply to reviewers or ask a question about their feedback.</p>
@@ -156,6 +173,9 @@
         <h3 id="write-comment-heading">Write a review</h3>
         <form class="editor" method="post" action="{{ url_for('comments.create', resume_id=resume.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if current_revision %}
+            <input type="hidden" name="revision_id" value="{{ current_revision.id }}">
+            {% endif %}
             <p class="note">Suggest clearer wording for what actually happened; don't invent numbers or results.</p>
             {% with line_required=True %}{% include "line_field.html" %}{% endwith %}
             {% include "review_sections.html" %}
