@@ -82,10 +82,6 @@ class ReviewCreditTests(unittest.TestCase):
         self.assertEqual(self.balance()['given'], 1)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class AccountWordingTests(unittest.TestCase):
     """The exchange is review-for-review; the account page must never read like a paywall."""
     setUp = ReviewCreditTests.setUp
@@ -99,3 +95,7 @@ class AccountWordingTests(unittest.TestCase):
         self.assertIn('never asks for payment', page)
         for word in ('is free', 'fee ', 'price', 'pay now'):
             self.assertNotIn(word, page.lower())
+
+
+if __name__ == '__main__':
+    unittest.main()
