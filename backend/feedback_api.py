@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
-from backend.permissions import require_owner, require_viewer
+from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
 
 
@@ -63,9 +63,8 @@ def existing_comment(comment_id):
 def rating_owner(comment_id):
     """Recheck permissions here even when the web view already checked them."""
     comment = existing_comment(comment_id)
-    require_owner(existing_resume(comment["resume_id"])["user_id"])
-    if comment["author_id"] == g.user["id"]:
-        abort(403)
+    resume = existing_resume(comment["resume_id"])
+    require_peer_feedback_owner(resume["user_id"], comment["author_id"])
 
 
 def binary_field(name):
