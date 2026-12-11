@@ -74,4 +74,3 @@ class ResumeQuotaTests(unittest.TestCase):
             fields = {"content": "My resume", "target_field": "Research", "feedback_request": "Check clarity."}
             self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 201)
             self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 403)
-
