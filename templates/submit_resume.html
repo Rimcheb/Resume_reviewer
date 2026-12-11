@@ -14,6 +14,7 @@
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
 <form class="card editor after-card" method="post" enctype="multipart/form-data"
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
+    <input type="hidden" name="content_format" value="{{ content_format }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset class="resume-visibility">
         <legend>Who can read your resume and feedback request?</legend>
@@ -66,7 +67,7 @@
 
     <div class="paste-mode">
     <label for="resume">Resume text</label>
-    <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
+    <textarea id="resume" name="resume" rows="12" maxlength="{{ html_limit if content_format == 'html' else resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
     <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
     </div>
