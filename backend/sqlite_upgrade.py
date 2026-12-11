@@ -1,5 +1,7 @@
 """Back up and upgrade an existing SQLite database without replacing its rows."""
 
+from contextlib import closing
+import os
 from pathlib import Path
 import sqlite3
 
@@ -17,14 +19,16 @@ SCHEMA_VERSION = 3
 
 def backup_database(connection, backup_path):
     """Save the database to a new file; never overwrite an earlier backup."""
-    with Path(backup_path).open("xb"):
-        pass
-    source = connection.connection.driver_connection
-    backup = sqlite3.connect(backup_path)
+    destination = Path(backup_path)
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        source.backup(backup)
-    finally:
-        backup.close()
+        os.close(descriptor)
+        source = connection.connection.driver_connection
+        with closing(sqlite3.connect(destination)) as backup:
+            source.backup(backup)
+    except (OSError, sqlite3.Error):
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def existing_tables(connection):
