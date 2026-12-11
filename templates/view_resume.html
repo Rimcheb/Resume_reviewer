@@ -157,7 +157,7 @@
             {% include "review_sections.html" %}
             <p class="note">{% if resume.share_token %}Only the owner and signed-in people who have the share link can read reviews.{% else %}All signed-in members can read reviews.{% endif %}</p>
             {% include "review_timer.html" %}
-            <button type="submit"{% if locked %} disabled{% endif %}>Post review</button>
+            <button type="submit">Post review</button>
         </form>
         {% endif %}
     </section>
