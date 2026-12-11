@@ -260,12 +260,19 @@ def comment_data(comment):
     }
 
 
+def lock_postgres_review_resume(db, resume_id):
+    """Serialize changes to the credits attached to one Postgres resume."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.scalar(select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True))
+
+
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
     """Save a comment atomically; foreign keys require an existing resume and author."""
     db = get_db()
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
                       review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
+        lock_postgres_review_resume(db, resume_id)
         db.add(comment)
         db.flush()
         if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
@@ -362,7 +369,7 @@ def delete_resume(resume_id):
     """Delete children before their parent in one transaction, preserving foreign keys."""
     db = get_db()
     try:
-        resume = db.get(Resume, resume_id)
+        resume = db.get(Resume, resume_id, with_for_update={"key_share": True})
         if resume is None:
             return False
         # Reviewers keep their credit, detached so a new resume reusing this id earns its own.
@@ -424,9 +431,12 @@ def delete_comment(comment_id):
         if comment is None:
             return False
         resume_id, author_id = comment.resume_id, comment.author_id
+        lock_postgres_review_resume(db, resume_id)
         db.execute(delete(CommentRating).where(CommentRating.comment_id == comment_id))
-        db.delete(comment)
-        db.flush()
+        removed = db.execute(delete(Comment).where(Comment.id == comment_id))
+        if removed.rowcount == 0:
+            db.rollback()
+            return False
         # Withdrawing your last comment on a resume gives back its credit.
         still_reviewed = select(Comment.id).where(
             Comment.resume_id == resume_id, Comment.author_id == author_id
