@@ -6,7 +6,7 @@ import sqlite3
 import click
 from flask import current_app
 from flask.cli import with_appcontext
-from sqlalchemy import Text, inspect
+from sqlalchemy import DateTime, inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateColumn
 
@@ -79,20 +79,32 @@ def add_missing_schema(connection, tables, columns, indexes):
         index.create(connection)
 
 
-def upgrade_postgres_timestamps(connection):
-    """Keep historical instants while converting the old text columns."""
+def postgres_timestamp_upgrades(connection):
+    """Identify legacy timestamp columns that need conversion."""
     inspector = inspect(connection)
-    # Text copied from SQLite has no offset and already represents UTC.
-    connection.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+    legacy_tables = []
     for table in ("resumes", "comments"):
         columns = {column["name"]: column["type"] for column in inspector.get_columns(table)}
-        if isinstance(columns["created_at"], Text):
-            connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at DROP DEFAULT")
-            connection.exec_driver_sql(
-                f"ALTER TABLE {table} ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE"
-                " USING created_at::timestamp with time zone"
-            )
-            connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP")
+        created_at = columns["created_at"]
+        if not (isinstance(created_at, DateTime) and created_at.timezone):
+            legacy_tables.append(table)
+    return legacy_tables
+
+
+def upgrade_postgres_timestamps(connection):
+    """Keep historical instants while converting the old text columns."""
+    tables = postgres_timestamp_upgrades(connection)
+    if not tables:
+        return
+    # Text copied from SQLite has no offset and already represents UTC.
+    connection.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+    for table in tables:
+        connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at DROP DEFAULT")
+        connection.exec_driver_sql(
+            f"ALTER TABLE {table} ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE"
+            " USING created_at::timestamp with time zone"
+        )
+        connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP")
 
 
 @click.command("upgrade-postgres")

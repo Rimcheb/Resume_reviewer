@@ -72,8 +72,10 @@ class PostgresTimestampTests(unittest.TestCase):
             ):
                 connection.exec_driver_sql("UPDATE comments SET created_at = %s WHERE id = %s", (stored, comment_id))
 
+        self.assertEqual(self.app.test_client().get("/ready").status_code, 503)
         self.run_command("upgrade-postgres")
         self.run_command("upgrade-postgres")
+        self.assertEqual(self.app.test_client().get("/ready").status_code, 200)
         with self.app.app_context():
             first_page = database.list_resumes(limit=1)
             self.assertEqual([(row["id"], row["created_at"], row["content"]) for row in first_page],
