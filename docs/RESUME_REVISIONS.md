@@ -26,7 +26,7 @@ text was never stored. No historical version is fabricated. Repeating the upgrad
 is a no-op. Stop writes during deployment. Rollback requires restoring the backup
 with the matching prior application version; later writes need separate recovery.
 
-This branch depends on draft PR #115 and inherits the disabled-by-default Quill
+This branch depends on the rich-text storage changes in PR #115 and inherits the disabled-by-default Quill
 HTML flag. It does not enable or implement the editor. Other storage backends must
 implement equivalent snapshot/lookup semantics and the optional create_comment
 revision argument when integrated.
