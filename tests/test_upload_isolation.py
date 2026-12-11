@@ -30,7 +30,7 @@ class UploadIsolationTests(unittest.TestCase):
         workers = []
 
         def start_slow_worker(args, **options):
-            probe = 'import os, time; print(os.getpid(), flush=True); time.sleep(5)'
+            probe = 'import os, time; print(os.getpid(), flush=True); time.sleep(30)'
             worker = launch([args[0], '-c', probe], **options)
             workers.append((worker, int(worker.stdout.readline())))
             return worker
@@ -104,5 +104,5 @@ limits = win32job.QueryInformationJobObject(None, win32job.JobObjectExtendedLimi
 basic = limits['BasicLimitInformation']
 print(json.dumps([basic['PerProcessUserTimeLimit'], limits['ProcessMemoryLimit']]))
 """
-        output = subprocess.check_output([sys.executable, "-c", probe])
+        output = subprocess.check_output([sys.executable, "-c", probe], timeout=30)
         self.assertEqual(json.loads(output), [5 * 10_000_000, 512 * 1024 * 1024])
