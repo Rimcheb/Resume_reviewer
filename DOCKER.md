@@ -87,6 +87,50 @@ to `verify` when checking the restored copy.
 
 The two-account check waits five minutes for the review timer.
 
+## Run two web instances
+
+Start Docker Desktop and use a checkout with the `.env` from [First run](#first-run).
+Use an unused project name and two free ports. Both web instances run the same
+built image and share one feedback service and the project's own Postgres volume.
+
+```sh
+(
+  set -e
+  export COMPOSE_PROJECT_NAME=resume-two-web APP_PORT=5011
+  docker compose build
+  docker compose up -d --wait db
+  docker compose run --rm --no-deps feedback python -m scripts.initialize_services
+  docker compose up -d --wait
+  docker compose run --detach --rm --no-deps --pull never --name resume-two-web-extra \
+    --publish 127.0.0.1:5012:10000 web
+  curl -fsS http://127.0.0.1:5011/ready
+  curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:5012/ready
+)
+```
+
+In one browser, sign in and submit a fictional résumé at http://127.0.0.1:5011.
+Open the same résumé path on port 5012. You should still be signed in. Edit the
+résumé on 5012 and reload it on 5011 to see the change. Run
+`docker compose -p resume-two-web stop web` and reload on 5012 again. The second
+instance can still serve the account and saved résumé. Finish with
+`docker stop resume-two-web-extra` and `docker compose -p resume-two-web down`.
+
+Both instances use the same `SECRET_KEY` to read the browser's signed session
+cookie, which applies to the hostname on either port. Accounts, résumés, reviews
+and timers live in the project's Postgres volume. Initialize the shared schema
+once. For a schema change, back up the database and run
+`python -m flask --app app upgrade-postgres` once before routing traffic to the
+new release.
+
+On a second host, run the same web image with the same stable `SECRET_KEY`.
+Point `DATABASE_URL` and `FEEDBACK_API_URL` at private addresses reachable from
+both hosts. The Compose names `db` and `feedback` resolve on this project's
+network. Give each web instance the feedback service's `FEEDBACK_API_KEY`.
+A load balancer can serve one HTTPS hostname and send requests only to instances
+whose `/ready` returns 200. This probe checks the database schema and access to
+the feedback API. Enable secure cookies with `COOKIE_SECURE=true`. The shared
+Postgres and feedback services still determine how much load the system can handle.
+
 ## Back up and restore into another project
 
 Create a backup outside the volume; use a fresh filename each time:
