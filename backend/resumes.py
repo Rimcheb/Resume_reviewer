@@ -13,13 +13,13 @@ from backend.comments import DEEP_REVIEW_SECONDS, line_count, resume_version, re
 from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
+from backend.resume_limits import RESUME_LIMIT
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
 from backend.review_credits import FREE_POSTS, remaining_posts
 
 bp = Blueprint("resumes", __name__)
 
-RESUME_LIMIT = 20000
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000

@@ -8,6 +8,8 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 from backend.feedback_client import FeedbackUnavailable
 
 from backend import auth, comments, database, resumes, ratings, sqlite_storage
+from backend.resume_limits import MAX_UPLOAD_BYTES
+from backend.uploads import TOO_BIG
 
 
 def csrf_error(error):
@@ -24,7 +26,7 @@ def allow_uploads():
     Registered before CSRFProtect, whose own hook reads the form before any view runs.
     """
     if request.endpoint in UPLOAD_ENDPOINTS:
-        request.max_content_length = resumes.MAX_UPLOAD_BYTES + 256 * 1024  # Allow for the rest of the form.
+        request.max_content_length = MAX_UPLOAD_BYTES + 256 * 1024  # Allow for the rest of the form.
         if request.content_length is not None and request.content_length > request.max_content_length:
             abort(413)
 
@@ -32,7 +34,7 @@ def allow_uploads():
 def too_large(error):
     """Explain a request over the body limit instead of showing a bare 413."""
     if request.endpoint in UPLOAD_ENDPOINTS:
-        message = resumes.TOO_BIG
+        message = TOO_BIG
     else:
         message = "That request is too large."
     return render_template("error.html", message=message), 413
