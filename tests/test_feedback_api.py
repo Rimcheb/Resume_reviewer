@@ -67,9 +67,11 @@ class FeedbackAPITests(unittest.TestCase):
     def test_followup_reports_a_resume_deleted_during_the_write(self):
         resume = self.resume()
 
+        original = database.create_comment
+
         def delete_before_save(resume_id, *args, **kwargs):
             self.assertTrue(database.delete_resume(resume_id))
-            return None
+            return original(resume_id, *args, **kwargs)
 
         with patch.object(database, 'create_comment', side_effect=delete_before_save):
             response = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': 'Thanks!'})

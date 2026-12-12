@@ -46,9 +46,11 @@ class ReviewTimerTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session['user_id'] = self.owner
 
+        original = database.create_comment
+
         def delete_before_save(resume_id, *args, **kwargs):
             self.assertTrue(database.delete_resume(resume_id))
-            return None
+            return original(resume_id, *args, **kwargs)
 
         with mock.patch.object(database, 'create_comment', side_effect=delete_before_save):
             response = self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Thanks!'})

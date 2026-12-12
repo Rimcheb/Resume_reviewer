@@ -284,15 +284,14 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
                    review_started_at=None):
     """Consume the checked timer, save the comment, and award credit atomically."""
     db = get_db()
-    comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
-                      review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
-        if not lock_postgres_review_resume(db, resume_id):
+        sqlite = db.get_bind().dialect.name == "sqlite"
+        if sqlite:
+            db.rollback()  # End the read transaction before the first write.
+        elif not lock_postgres_review_resume(db, resume_id):
             db.rollback()
             return None
         if review_seconds is not None:
-            if db.get_bind().dialect.name == "sqlite":
-                db.rollback()  # Begin with the timer write instead of upgrading a read lock.
             timer = delete(ReviewStart).where(
                 ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id,
                 ReviewStart.started_at == review_started_at,
@@ -300,8 +299,23 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
             if db.scalar(timer) is None:
                 db.rollback()
                 return None
-        db.add(comment)
-        db.flush()
+        if sqlite and review_seconds is None:
+            # Check the parent in the same statement that inserts the follow-up.
+            followup = select(
+                Resume.id, literal(author_id), literal(content), literal(line_number), literal(line_text),
+            ).where(Resume.id == resume_id)
+            statement = sqlite_insert(Comment).from_select(
+                ["resume_id", "author_id", "content", "line_number", "line_text"], followup,
+            ).returning(Comment)
+            comment = db.scalar(statement)
+            if comment is None:
+                db.rollback()
+                return None
+        else:
+            comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
+                              review_seconds=review_seconds, line_number=line_number, line_text=line_text)
+            db.add(comment)
+            db.flush()
         if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
             db.execute(insert(ReviewCredit).values(reviewer_id=author_id, resume_id=resume_id)
                        .on_conflict_do_nothing(index_elements=["reviewer_id", "resume_id"]))
