@@ -30,7 +30,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d resume_ci"
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d resume_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -94,9 +94,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the application image
+        if: hashFiles('compose.yaml') == ''
         run: docker build --tag resume-reviewer:ci .
-      - name: Verify Compose restart and recovery on manual runs
-        if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
+      - name: Boot the Compose stack and check readiness
+        if: hashFiles('compose.yaml') != ''
         run: |
           set -euo pipefail
           python3 scripts/setup_docker_env.py
@@ -104,6 +105,11 @@ jobs:
           docker compose up -d --wait db
           docker compose run --rm --no-deps feedback python -m scripts.initialize_services
           docker compose up -d --wait
+          curl --fail --silent --show-error http://127.0.0.1:5001/ready
+      - name: Verify Compose restart and recovery on manual runs
+        if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
+        run: |
+          set -euo pipefail
           python3 scripts/check_services.py create --state "$RUNNER_TEMP/demo.json"
           docker compose up -d --force-recreate --wait
           python3 scripts/check_services.py verify --state "$RUNNER_TEMP/demo.json"
