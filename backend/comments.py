@@ -24,9 +24,8 @@ def review_started(resume_id):
 
 
 def timer_context(elapsed):
-    """Template values for the review countdown; locked until the minimum has passed."""
-    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS,
-            "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
+    """Template values for the optional browser countdown."""
+    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS}
 
 
 def line_count(resume):
