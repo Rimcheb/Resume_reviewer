@@ -4,7 +4,7 @@ import hmac
 import logging
 import os
 
-from flask import Flask, abort, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
@@ -118,7 +118,12 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def http_error(error):
-        return {"error": error.name}, error.code
+        response = error.get_response()
+        response.set_data(app.json.dumps({"error": error.name}))
+        response.mimetype = "application/json"
+        if error.code == 401:
+            response.headers["WWW-Authenticate"] = 'Bearer realm="feedback"'
+        return response
 
     @app.errorhandler(SQLAlchemyError)
     def storage_error(error):
@@ -140,7 +145,7 @@ def create_app(config=None):
             record = database.create_resume(g.user["id"], content, field, feedback, free_posts=FREE_POSTS, **privacy)
             if record is None:
                 abort(403)
-            return jsonify(record), 201
+            return jsonify(record), 201, {"Location": url_for("resume", resume_id=record["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -206,7 +211,7 @@ def create_app(config=None):
                                           review_started_at=started)
         if comment is None:
             abort(409)
-        return jsonify(comment), 201
+        return jsonify(comment), 201, {"Location": url_for("comment", comment_id=comment["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

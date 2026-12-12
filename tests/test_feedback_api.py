@@ -34,6 +34,7 @@ class FeedbackAPITests(unittest.TestCase):
     def resume(self):
         result = self.call('POST', '/api/resumes', self.fields)
         self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.location, f'/api/resumes/{result.json["id"]}')
         return result.json
 
     def test_authentication_required_even_with_a_forged_user_header(self):
@@ -43,7 +44,16 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer wrong', 'X-User-ID': str(self.owner['id'])},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': '99999'},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
-            self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
+            result = self.client.get('/api/resumes', headers=headers)
+            self.assertEqual(result.status_code, 401)
+            self.assertEqual(result.headers['WWW-Authenticate'], 'Bearer realm="feedback"')
+            self.assertEqual(result.json, {'error': 'Unauthorized'})
+
+    def test_method_not_allowed_returns_json_and_allow_header(self):
+        result = self.call('PUT', '/api/resumes')
+        self.assertEqual(result.status_code, 405)
+        self.assertEqual(result.json, {'error': 'Method Not Allowed'})
+        self.assertEqual(set(result.headers['Allow'].split(', ')), {'GET', 'HEAD', 'OPTIONS', 'POST'})
 
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
@@ -106,6 +116,7 @@ class FeedbackAPITests(unittest.TestCase):
         comment = result.json
         self.assertEqual((comment["line_number"], comment["line_text"]), (1, resume["content"]))
         cp = f'/api/comments/{comment["id"]}'
+        self.assertEqual(result.location, cp)
         self.assertEqual(self.call('PATCH', cp, {'content': 'Changed by owner'}).status_code, 403)
         self.assertEqual(self.call('DELETE', cp).status_code, 403)
         self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}, self.peer).status_code, 403)
