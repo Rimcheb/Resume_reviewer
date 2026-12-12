@@ -23,12 +23,12 @@ class FeedbackClient:
         self.key = key
 
     def request(self, method, path, data=None, missing_ok=False, health=False):
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": "application/json", "Authorization": "Bearer " + self.key}
         if not health:
             user = getattr(g, "user", None)
             if user is None:
                 abort(401)
-            headers.update(Authorization="Bearer " + self.key, **{"X-User-ID": str(user["id"])})
+            headers["X-User-ID"] = str(user["id"])
             tokens = session.get("share_tokens", ())
             if tokens:
                 headers["X-Share-Tokens"] = ",".join(tokens)
@@ -43,7 +43,7 @@ class FeedbackClient:
             error.close()
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404, 409):
+            if not health and status in (400, 403, 404, 409):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -51,9 +51,10 @@ class FeedbackClient:
 
     def is_ready(self):
         try:
-            return self.request("GET", "/ready", health=True).get("status") == "ready"
+            response = self.request("GET", "/ready", health=True)
         except FeedbackUnavailable:
             return False
+        return isinstance(response, dict) and response.get("status") == "ready"
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, free_posts=None):
         # The service applies its own posting allowance.
