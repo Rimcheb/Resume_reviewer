@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 from werkzeug.serving import make_server
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend.feedback_api import create_app as create_feedback_app
 from backend.models import ReviewStart
 
@@ -46,7 +46,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
 
-        self.web = create_app({
+        self.web = create_test_app({
             **settings, "TESTING": True, "SECRET_KEY": "workflow-session-key",
             "FEEDBACK_API_URL": f"http://127.0.0.1:{server.server_port}", "FEEDBACK_API_KEY": api_key,
             "SESSION_COOKIE_SECURE": False,
@@ -76,6 +76,22 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(link)
         return urlsplit(link.group(1)).path
 
+    def post_review(self, peer, path, **answers):
+        # Age the timer created by the detail page so both services see an eligible review.
+        resume_id = int(path.rsplit("/", 1)[1])
+        with peer.session_transaction() as session:
+            reviewer_id = session["user_id"]
+        with self.web.extensions["database_engine"].begin() as connection:
+            timer = update(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == reviewer_id,
+            ).values(started_at=int(time()) - 6 * 60)
+            self.assertEqual(connection.execute(timer).rowcount, 1)
+        posted = self.submit(peer, path, path + "/comments", **answers)
+        self.assertEqual(posted.status_code, 303)
+        comment_anchor = urlsplit(posted.location).fragment
+        self.assertRegex(comment_anchor, r"^comment-\d+$")
+        return comment_anchor.removeprefix("comment-")
+
     def test_private_review_and_rating_cross_the_service_boundary(self):
         owner = self.register_and_log_in("Writer")
         peer = self.register_and_log_in("Reviewer")
@@ -104,20 +120,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.assertIn(answers["clarity"], early.text)
         self.assertIn("No comments yet.", owner.get(path).text)
 
-        # Age the timer created by the detail page so both services see an eligible review.
-        resume_id = int(path.rsplit("/", 1)[1])
-        with peer.session_transaction() as session:
-            reviewer_id = session["user_id"]
-        with self.web.extensions["database_engine"].begin() as connection:
-            timer = update(ReviewStart).where(
-                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == reviewer_id,
-            ).values(started_at=int(time()) - 6 * 60)
-            self.assertEqual(connection.execute(timer).rowcount, 1)
-        posted = self.submit(peer, path, path + "/comments", **answers)
-        self.assertEqual(posted.status_code, 303)
-        comment_anchor = urlsplit(posted.location).fragment
-        self.assertRegex(comment_anchor, r"^comment-\d+$")
-        comment_id = comment_anchor.removeprefix("comment-")
+        comment_id = self.post_review(peer, path, **answers)
         detail = owner.get(path).text
         self.assertIn(answers["clarity"], detail)
         self.assertIn('href="#line-1">On line 1', detail)
@@ -129,12 +132,37 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.assertEqual(self.submit(owner, path, rating, helpful="1").status_code, 303)
         self.assertIn("Owner rated this helpful", peer.get(path).text)
 
+        deletable_text = "State which events this calendar helped schedule."
+        deletable_id = self.post_review(peer, path, **{**answers, "clarity": deletable_text})
+        self.assertIn(deletable_text, owner.get(path).text)
+
         replaced = self.submit(owner, path, path + "/share-link")
         self.assertEqual(replaced.status_code, 303)
         replacement = self.share_path(owner.get(path))
         self.assertNotEqual(replacement, invite)
         self.assertEqual(peer.get(invite).status_code, 404)
         self.assertEqual(peer.get(path).status_code, 404)
+        delete_path = f"/comments/{deletable_id}/delete"
+        confirmation = peer.get(delete_path)
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertIn(f'action="{delete_path}"', confirmation.text)
+        cancel = re.search(r'<a href="([^"]+)">Cancel</a>', confirmation.text)
+        self.assertIsNotNone(cancel)
+        self.assertEqual(cancel.group(1), "/resumes")
+        self.assertEqual(peer.get(cancel.group(1)).status_code, 200)
+        self.assertIn(deletable_text, owner.get(path).text)
+
+        deleted = self.submit(peer, delete_path, delete_path)
+        self.assertEqual(deleted.status_code, 303)
+        self.assertEqual(deleted.location, "/resumes")
+        browse = peer.get(deleted.location)
+        self.assertEqual(browse.status_code, 200)
+        self.assertIn("Comment deleted.", browse.text)
+        writer_detail = owner.get(path)
+        self.assertEqual(writer_detail.status_code, 200)
+        self.assertNotIn(deletable_text, writer_detail.text)
+        self.assertEqual(peer.get(path).status_code, 404)
+
         self.assertEqual(peer.get(replacement).location, path)
         self.assertIn("Owner rated this helpful", peer.get(path).text)
 
