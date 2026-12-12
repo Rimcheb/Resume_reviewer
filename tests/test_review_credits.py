@@ -5,7 +5,7 @@ from unittest import mock
 
 from sqlalchemy.exc import OperationalError
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 from backend.sqlite_upgrade import upgrade_db
 
@@ -14,7 +14,7 @@ class ReviewCreditTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         self.ctx = self.app.app_context()
@@ -28,9 +28,17 @@ class ReviewCreditTests(unittest.TestCase):
         return database.review_balance(self.me)
 
     def test_deleting_my_resume_does_not_free_a_post(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        self.assertIn('You can post 1 more resume.', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 200)
+
         mine = database.create_resume(self.me, 'Mine', 'Research', '')['id']
         database.delete_resume(mine)
         self.assertEqual(self.balance(), {'given': 0, 'posted': 1})
+        self.assertNotIn('more resume', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 403)
 
     def test_withdrawing_every_comment_removes_the_credit_owner_deleting_keeps_it(self):
         theirs = database.create_resume(self.peer, 'Theirs', 'Research', '')['id']

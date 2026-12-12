@@ -1,44 +1,24 @@
 # Run and test the Flask foundation
 
-This foundation PR adds the application factory and read-only health endpoint.
-Account, database, résumé and discussion routes arrive in the subsequent backend
-PRs. On this branch, /health returns {"status":"ok"} with HTTP 200 and the root
-URL has no handler yet. The separately hosted demo may run a later backend version.
-
-Use Python 3.12 or newer. From this project folder:
-
-macOS/Linux:
-
-    python3 -m venv .venv
-    .venv/bin/python -m pip install -r requirements.txt
-    .venv/bin/python -m unittest discover -s tests -v
-    .venv/bin/python -m flask --app app run --port 5001
-
-Windows PowerShell:
-
-    python -m venv .venv
-    .venv\Scripts\python.exe -m pip install -r requirements.txt
-    .venv\Scripts\python.exe -m unittest discover -s tests -v
-    .venv\Scripts\python.exe -m flask --app app run --port 5001
-
-Open http://127.0.0.1:5001/health. Choose another port if 5001 is occupied.
-The test client exercises requests without starting a live server.
-
-The four foundation tests cover JSON health/HEAD responses, rejection of POST to
-the read-only endpoint, independent app configuration, and serving shared static
-assets. Database/authentication/submission/permission tests belong to the feature
-PRs that introduce those behaviors. The later integration branch has a combined
-suite; these foundation tests are intentionally runnable before those features.
-
-The project overview in README.md and the project plan from main are preserved.
-The deployment checker from PR #58 remains a separate read-only tool.
+Use the [README quick start](../README.md#quick-start) for local setup and tests.
+`GET /health` confirms that Flask is responding. `GET /ready` also checks that
+the database is reachable and has the expected schema. In split-service mode,
+web readiness also checks the feedback service.
 
 ## Render startup
 
-Use the Python runtime with build command `pip install -r requirements.txt`.
-Set the service's Start Command to `sh scripts/start_render.sh` and its
-Health Check Path to `/health`. Save and redeploy after merging this change.
+Use the Python runtime with Python 3.12 and build command
+`pip install -r requirements.txt`. Set a stable random `SECRET_KEY` and a
+`DATABASE_URL` for persistent Postgres in the service environment. Keep secure
+cookies enabled on the HTTPS deployment. Local SQLite files on an ephemeral
+filesystem are lost on restart or redeploy.
 
-The script starts Gunicorn using the factory in app.py and Render's assigned
-PORT. This verifies the foundation server. The full app routes and persistent
-hosted database must be integrated before this service can replace the demo.
+With the same environment in an operator shell, run
+`python -m flask --app app init-db` once for a new, empty database. For an
+existing installation, take and verify a backup before running
+`python -m flask --app app upgrade-postgres` when the schema changes. Existing
+SQLite data requires a separately tested transfer.
+
+Set the Start Command to `sh scripts/start_render.sh` and the Health Check Path
+to `/ready`. The script starts Gunicorn on Render's assigned `PORT`, and the
+readiness check prevents an instance with missing tables from receiving traffic.

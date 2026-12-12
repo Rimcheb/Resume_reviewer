@@ -1,16 +1,48 @@
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database
 
 class StorageTests(unittest.TestCase):
+    def test_failed_backup_leaves_no_file_and_can_be_retried(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'source.sqlite'
+            destination = Path(folder) / 'backup.sqlite'
+            invalid_contents = b'Invalid SQLite fixture'
+            source.write_bytes(invalid_contents)
+            app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test-only',
+                                   'DATABASE': str(source)})
+            try:
+                runner = app.test_cli_runner()
+                backup_args = ['backup-db', '--backup', str(destination)]
+                failure = runner.invoke(args=backup_args)
+                self.assertEqual(failure.exit_code, 1, failure.output)
+                self.assertIn('Backup failed', failure.output)
+                self.assertFalse(destination.exists())
+                self.assertEqual(source.read_bytes(), invalid_contents)
+
+                source.unlink()
+                self.assertEqual(runner.invoke(args=['init-db']).exit_code, 0)
+                success = runner.invoke(args=backup_args)
+                self.assertEqual(success.exit_code, 0, success.output)
+                snapshot = destination.read_bytes()
+                self.assertTrue(snapshot.startswith(b'SQLite format 3'))
+                if os.name == 'posix':
+                    self.assertEqual(stat.S_IMODE(destination.stat().st_mode) & 0o077, 0)
+                self.assertEqual(runner.invoke(args=backup_args).exit_code, 1)
+                self.assertEqual(destination.read_bytes(), snapshot)
+            finally:
+                app.extensions['database_engine'].dispose()
+
     def test_explicit_initialization_preserves_existing_rows_and_constraints(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'db.sqlite'
-            app=create_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
+            app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
             try:
                 self.assertFalse(path.exists())
                 runner=app.test_cli_runner()

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from backend import database
-from backend.comments import review_content
+from backend.review_rules import review_content
 from backend.feedback_api import create_app
 
 
@@ -34,6 +34,7 @@ class FeedbackAPITests(unittest.TestCase):
     def resume(self):
         result = self.call('POST', '/api/resumes', self.fields)
         self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.location, f'/api/resumes/{result.json["id"]}')
         return result.json
 
     def test_authentication_required_even_with_a_forged_user_header(self):
@@ -43,7 +44,22 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer wrong', 'X-User-ID': str(self.owner['id'])},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': '99999'},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
-            self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
+            result = self.client.get('/api/resumes', headers=headers)
+            self.assertEqual(result.status_code, 401)
+            self.assertEqual(result.headers['WWW-Authenticate'], 'Bearer realm="feedback"')
+            self.assertEqual(result.json, {'error': 'Unauthorized'})
+
+    def test_method_not_allowed_returns_json_and_allow_header(self):
+        result = self.call('PUT', '/api/resumes')
+        self.assertEqual(result.status_code, 405)
+        self.assertEqual(result.json, {'error': 'Method Not Allowed'})
+        self.assertEqual(set(result.headers['Allow'].split(', ')), {'GET', 'HEAD', 'OPTIONS', 'POST'})
+
+    def test_service_readiness_checks_key_without_a_user_session(self):
+        for key, expected in (('wrong', 401), ('test-internal-key', 200)):
+            with self.subTest(key=key):
+                response = self.client.get('/ready', headers={'Authorization': f'Bearer {key}'})
+                self.assertEqual(response.status_code, expected)
 
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
@@ -63,6 +79,19 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(len(self.call('GET', '/api/resumes?mine=1').json), 1)
         self.assertEqual(self.call('PATCH', path, {**self.fields, 'content': 'Updated text'}).status_code, 200)
         self.assertEqual(self.call('GET', path).json['content'], 'Updated text')
+
+    def test_head_returns_get_status_and_type_without_a_body(self):
+        resume = self.resume()
+        path = f'/api/resumes/{resume["id"]}'
+        comment = self.call('POST', path + '/comments', {'content': 'My follow-up'}).json
+        for url in (path, path + '/comments', f'/api/comments/{comment["id"]}'):
+            with self.subTest(url=url):
+                get = self.call('GET', url, user=self.peer)
+                head = self.call('HEAD', url, user=self.peer)
+                self.assertEqual(get.status_code, 200)
+                self.assertEqual(head.status_code, get.status_code)
+                self.assertEqual(head.content_type, get.content_type)
+                self.assertEqual(head.data, b'')
 
     def test_only_the_owner_can_replace_a_private_link(self):
         resume = self.resume()
@@ -93,6 +122,7 @@ class FeedbackAPITests(unittest.TestCase):
         comment = result.json
         self.assertEqual((comment["line_number"], comment["line_text"]), (1, resume["content"]))
         cp = f'/api/comments/{comment["id"]}'
+        self.assertEqual(result.location, cp)
         self.assertEqual(self.call('PATCH', cp, {'content': 'Changed by owner'}).status_code, 403)
         self.assertEqual(self.call('DELETE', cp).status_code, 403)
         self.assertEqual(self.call('PUT', cp + '/rating', {'helpful': 1}, self.peer).status_code, 403)
@@ -119,6 +149,20 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path + '/comments').json, [])
         self.assertEqual(self.call('DELETE', path).status_code, 200)
         self.assertEqual(self.call('GET', path).status_code, 404)
+
+    def test_owner_followup_with_review_headings_can_be_edited_as_free_text(self):
+        resume = self.resume()
+        content, error = review_content(dict(
+            clarity='Explain the outcome.', formatting='Use headings.',
+            role_fit='Name the role.', top_changes='Show a project.',
+        ))
+        self.assertIsNone(error)
+        created = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': content})
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/comments/{created.json["id"]}'
+        edited = self.call('PATCH', path, {'content': 'A shorter follow-up.'})
+        self.assertEqual(edited.status_code, 200)
+        self.assertEqual(self.call('GET', path).json['content'], 'A shorter follow-up.')
 
     def test_owner_cannot_rate_their_own_followup(self):
         resume = self.resume()

@@ -1,10 +1,10 @@
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 
 A = {'clarity': 'Clarity A', 'formatting': 'Formatting A', 'role_fit': 'Fit A', 'top_changes': 'Top A'}
@@ -15,7 +15,7 @@ class CompareReviewsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -25,11 +25,11 @@ class CompareReviewsTests(unittest.TestCase):
             self.b = database.create_user('b@example.com', 'x', 'Ben')['id']
             self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
         self.client = self.app.test_client()
-        timed = mock.patch('backend.comments.review_seconds', return_value=600)  # past the 5-minute minimum (#97)
-        timed.start()
-        self.addCleanup(timed.stop)
 
     def post_as(self, user_id, answers):
+        if user_id != self.owner:
+            with self.app.app_context():
+                database.start_review(self.resume, user_id, int(time.time()) - 600)
         with self.client.session_transaction() as session:
             session['user_id'] = user_id
         return self.client.post(f'/resumes/{self.resume}/comments', data={**answers, 'line': '1'})  # reviews name a line (#101)

@@ -1,11 +1,11 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
-from backend.comments import review_sections
+from backend.review_rules import review_sections
 
 ANSWERS = {'clarity': 'Fix typos', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
 
@@ -14,7 +14,7 @@ class ReviewTemplateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -22,10 +22,8 @@ class ReviewTemplateTests(unittest.TestCase):
             self.owner = database.create_user('owner@example.com', 'x', 'Alex')['id']
             self.peer = database.create_user('peer@example.com', 'x', 'Sam')['id']
             self.resume = database.create_resume(self.owner, 'Resume text', 'Research', '')['id']
+            database.start_review(self.resume, self.peer, int(time.time()) - 600)
         self.client = self.app.test_client()
-        timed = mock.patch('backend.comments.review_seconds', return_value=600)  # past the 5-minute minimum (#97)
-        timed.start()
-        self.addCleanup(timed.stop)
 
     def login(self, user_id):
         with self.client.session_transaction() as session:

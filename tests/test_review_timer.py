@@ -1,14 +1,16 @@
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest import mock
 
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
-from backend.app import create_app
-from backend import database, sqlite_storage
+from app_fixtures import create_test_app
+from backend import comments, database, sqlite_storage
 
 ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
 
@@ -17,7 +19,7 @@ class ReviewTimerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -40,24 +42,62 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             return database.list_comments(self.resume)
 
-    def test_early_post_keeps_draft_and_a_locked_countdown(self):
+    def test_early_post_keeps_draft_for_retry_without_javascript(self):
         self.open_minutes_ago(4)
         response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         page = response.get_data(as_text=True)
         self.assertEqual(response.status_code, 400)
         self.assertIn('My draft', page)
         self.assertIn('id="review-timer"', page)
-        self.assertIn('disabled>Post comment', page)
+        self.assertIn('<button type="submit">Post comment</button>', page)
         self.assertEqual(self.comments(), [])
+
+        self.open_minutes_ago(6)
+        response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(len(self.comments()), 1)
+
+    def test_two_submissions_can_consume_the_same_timer_only_once(self):
+        self.open_minutes_ago(6)
+        checked_timer = Barrier(2, timeout=15)
+        original_timing = comments.review_timing
+
+        def wait_after_read(resume_id, reviewer_id):
+            timing = original_timing(resume_id, reviewer_id)
+            checked_timer.wait()
+            return timing
+
+        def submit(_):
+            client = self.app.test_client()
+            with client.session_transaction() as session:
+                session["user_id"] = self.peer
+            return client.post(f"/resumes/{self.resume}/comments", data={**ANSWERS, "line": "1"}).status_code
+
+        with mock.patch.object(comments, "review_timing", side_effect=wait_after_read):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                statuses = list(executor.map(submit, range(2)))
+        self.assertEqual(sorted(statuses), [303, 400])
+        self.assertEqual(len(self.comments()), 1)
+        with self.app.app_context():
+            self.assertEqual(database.review_balance(self.peer)["given"], 1)
+            self.assertIsNone(database.get_review_start(self.resume, self.peer))
+
+    def test_stale_submission_leaves_the_replacement_timer(self):
+        self.open_minutes_ago(6)
+        with self.app.app_context():
+            started = database.get_review_start(self.resume, self.peer)
+        self.open_minutes_ago(1)
+        with self.app.app_context():
+            fresh_start = database.get_review_start(self.resume, self.peer)
+            self.assertIsNone(database.create_comment(self.resume, self.peer, "Old review", review_seconds=360,
+                                                      review_started_at=started))
+            self.assertEqual(database.get_review_start(self.resume, self.peer), fresh_start)
+            self.assertEqual(database.list_comments(self.resume), [])
 
     def test_failed_save_leaves_the_timer_so_a_retry_posts_once(self):
         self.open_minutes_ago(6)
-        real_delete = sqlite_storage.delete
-        def failing_delete(table):
-            if table is sqlite_storage.ReviewStart:
-                raise OperationalError('clear timer', {}, Exception())
-            return real_delete(table)
-        with mock.patch.object(sqlite_storage, 'delete', side_effect=failing_delete):
+        error = OperationalError("award credit", {}, Exception())
+        with mock.patch.object(sqlite_storage, "insert", side_effect=error):
             with self.assertRaises(OperationalError):
                 self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         self.assertEqual(self.comments(), [])              # rolled back together
@@ -66,6 +106,19 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
+    def test_head_does_not_start_a_review(self):
+        url = f'/resumes/{self.resume}'
+        with mock.patch('backend.resumes.time.time', return_value=int(time.time())):
+            response = self.client.head(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, 'text/html')
+            self.assertEqual(response.data, b'')
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(self.resume, self.peer))
+            get = self.client.get(url)
+        self.assertEqual(response.content_length, get.content_length)
+        with self.app.app_context():
+            self.assertIsNotNone(database.get_review_start(self.resume, self.peer))
 
 if __name__ == '__main__':
     unittest.main()

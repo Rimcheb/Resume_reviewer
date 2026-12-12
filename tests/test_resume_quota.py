@@ -1,0 +1,76 @@
+"""Verify that posting a resume spends the allowance only when it is saved."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+
+from sqlalchemy.exc import IntegrityError
+
+from backend import database, resumes
+from backend.app import create_app
+from backend.feedback_api import create_app as create_feedback_app
+
+
+class ResumeQuotaTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.config = {
+            "TESTING": True,
+            "SECRET_KEY": "quota-test",
+            "DATABASE": str(Path(folder.name) / "resume.sqlite"),
+            "DATABASE_URL": None,
+            "FEEDBACK_API_URL": None,
+            "SESSION_COOKIE_SECURE": False,
+            "WTF_CSRF_ENABLED": False,
+        }
+        self.app = create_app(self.config)
+        self.addCleanup(self.app.extensions["database_engine"].dispose)
+        result = self.app.test_cli_runner().invoke(args=["init-db"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        with self.app.app_context():
+            self.user_id = database.create_user("reviewer@example.com", "unused")["id"]
+
+    def test_two_submissions_can_spend_one_allowance_only_once(self):
+        checked_allowance = Barrier(2, timeout=15)
+        original_allowance = resumes.resumes_allowed
+
+        def wait_after_read(user_id):
+            allowed = original_allowance(user_id)
+            checked_allowance.wait()
+            return allowed
+
+        def submit(content):
+            client = self.app.test_client()
+            with client.session_transaction() as session:
+                session["user_id"] = self.user_id
+            return client.post("/resumes", data={
+                "resume": content, "target_field": "Research", "feedback_request": "Check clarity."
+            }).status_code
+
+        with patch.object(resumes, "resumes_allowed", side_effect=wait_after_read):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                statuses = list(executor.map(submit, ["A research resume.", "Another research resume."]))
+        self.assertEqual(sorted(statuses), [303, 403])
+        with self.app.app_context():
+            self.assertEqual(database.review_balance(self.user_id), {"given": 0, "posted": 1})
+            self.assertEqual(len(database.list_resumes(user_id=self.user_id)), 1)
+
+    def test_failed_insert_does_not_spend_allowance(self):
+        with self.app.app_context():
+            with self.assertRaises(IntegrityError):
+                database.create_resume(self.user_id, " ", "Research", "", free_posts=resumes.FREE_POSTS)
+            self.assertEqual(database.review_balance(self.user_id), {"given": 0, "posted": 0})
+            self.assertEqual(database.list_resumes(user_id=self.user_id), [])
+
+    def test_feedback_api_rejects_a_second_post(self):
+        api = create_feedback_app({**self.config, "FEEDBACK_API_KEY": "quota-test-key"})
+        self.addCleanup(api.extensions["database_engine"].dispose)
+        with api.test_client() as client:
+            headers = {"Authorization": "Bearer quota-test-key", "X-User-ID": str(self.user_id)}
+            fields = {"content": "My resume", "target_field": "Research", "feedback_request": "Check clarity."}
+            self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 201)
+            self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 403)

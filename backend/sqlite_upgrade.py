@@ -1,12 +1,14 @@
 """Back up and upgrade an existing SQLite database without replacing its rows."""
 
+from contextlib import closing
+import os
 from pathlib import Path
 import sqlite3
 
 import click
 from flask import current_app
 from flask.cli import with_appcontext
-from sqlalchemy import inspect
+from sqlalchemy import DateTime, inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateColumn
 
@@ -17,14 +19,16 @@ SCHEMA_VERSION = 3
 
 def backup_database(connection, backup_path):
     """Save the database to a new file; never overwrite an earlier backup."""
-    with Path(backup_path).open("xb"):
-        pass
-    source = connection.connection.driver_connection
-    backup = sqlite3.connect(backup_path)
+    destination = Path(backup_path)
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        source.backup(backup)
-    finally:
-        backup.close()
+        os.close(descriptor)
+        source = connection.connection.driver_connection
+        with closing(sqlite3.connect(destination)) as backup:
+            source.backup(backup)
+    except (OSError, sqlite3.Error):
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def existing_tables(connection):
@@ -79,6 +83,34 @@ def add_missing_schema(connection, tables, columns, indexes):
         index.create(connection)
 
 
+def postgres_timestamp_upgrades(connection):
+    """Identify legacy timestamp columns that need conversion."""
+    inspector = inspect(connection)
+    legacy_tables = []
+    for table in ("resumes", "comments"):
+        columns = {column["name"]: column["type"] for column in inspector.get_columns(table)}
+        created_at = columns["created_at"]
+        if not (isinstance(created_at, DateTime) and created_at.timezone):
+            legacy_tables.append(table)
+    return legacy_tables
+
+
+def upgrade_postgres_timestamps(connection):
+    """Keep historical instants while converting the old text columns."""
+    tables = postgres_timestamp_upgrades(connection)
+    if not tables:
+        return
+    # Text copied from SQLite has no offset and already represents UTC.
+    connection.exec_driver_sql("SET LOCAL TIME ZONE 'UTC'")
+    for table in tables:
+        connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at DROP DEFAULT")
+        connection.exec_driver_sql(
+            f"ALTER TABLE {table} ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE"
+            " USING created_at::timestamp with time zone"
+        )
+        connection.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP")
+
+
 @click.command("upgrade-postgres")
 @with_appcontext
 def upgrade_postgres_command():
@@ -91,6 +123,7 @@ def upgrade_postgres_command():
         connection.exec_driver_sql("LOCK TABLE users, resumes, comments, comment_ratings IN SHARE ROW EXCLUSIVE MODE")
         tables = inspect(connection).get_table_names()
         add_missing_schema(connection, tables, missing_columns(connection), missing_indexes(connection))
+        upgrade_postgres_timestamps(connection)
     click.echo("Postgres schema is up to date.")
 
 

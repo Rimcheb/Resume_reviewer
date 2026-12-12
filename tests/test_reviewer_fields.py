@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 
 
@@ -11,7 +11,7 @@ class ReviewerFieldTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -35,7 +35,7 @@ class ReviewerFieldTests(unittest.TestCase):
 
     def test_aliases_rank_first_and_cards_say_so(self):
         page = self.client.get('/resumes').get_data(as_text=True)
-        titles = re.findall(r'<h3><a [^>]*>([^<]*)</a></h3>', page)
+        titles = re.findall(r'<h2><a [^>]*>([^<]*)</a></h2>', page)
         self.assertEqual(set(titles[:2]), {'SWE', 'Software Engineering intern'})  # both ahead of 8 newer Research ones
         self.assertEqual(page.count('In your fields</span>'), 2)
         self.assertIn('Outside your fields</span>', page)

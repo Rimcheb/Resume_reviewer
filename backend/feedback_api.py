@@ -4,15 +4,18 @@ import hmac
 import logging
 import os
 
-from flask import Flask, abort, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
-from backend.permissions import require_owner, require_viewer
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
+from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
+from backend.review_credits import FREE_POSTS
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error
+from backend.review_rules import (
+    comment_error, peer_review_parts, resume_lines, review_sections, review_timing, review_wait_error,
+)
 
 
 def json_fields(*names):
@@ -63,9 +66,8 @@ def existing_comment(comment_id):
 def rating_owner(comment_id):
     """Recheck permissions here even when the web view already checked them."""
     comment = existing_comment(comment_id)
-    require_owner(existing_resume(comment["resume_id"])["user_id"])
-    if comment["author_id"] == g.user["id"]:
-        abort(403)
+    resume = existing_resume(comment["resume_id"])
+    require_peer_feedback_owner(resume["user_id"], comment["author_id"])
 
 
 def binary_field(name):
@@ -99,11 +101,15 @@ def create_app(config=None):
 
     @app.before_request
     def authenticate_web_service():
-        if request.endpoint in ("health", "ready"):
+        readiness_probe = request.endpoint == "ready"
+        # Container health checks need no credentials. The web probe sends its key.
+        if request.endpoint == "health" or (readiness_probe and "Authorization" not in request.headers):
             return
         expected = "Bearer " + app.config["FEEDBACK_API_KEY"]
         if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected.encode()):
             abort(401)
+        if readiness_probe:
+            return
         try:
             user_id = int(request.headers.get("X-User-ID", ""))
         except ValueError:
@@ -115,7 +121,12 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def http_error(error):
-        return {"error": error.name}, error.code
+        response = error.get_response()
+        response.set_data(app.json.dumps({"error": error.name}))
+        response.mimetype = "application/json"
+        if error.code == 401:
+            response.headers["WWW-Authenticate"] = 'Bearer realm="feedback"'
+        return response
 
     @app.errorhandler(SQLAlchemyError)
     def storage_error(error):
@@ -134,9 +145,10 @@ def create_app(config=None):
     def resumes():
         if request.method == "POST":
             content, field, feedback, privacy = resume_fields()
-            if resumes_allowed(g.user["id"]) == 0:
+            record = database.create_resume(g.user["id"], content, field, feedback, free_posts=FREE_POSTS, **privacy)
+            if record is None:
                 abort(403)
-            return jsonify(database.create_resume(g.user["id"], content, field, feedback, **privacy)), 201
+            return jsonify(record), 201, {"Location": url_for("resume", resume_id=record["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -155,7 +167,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
         record = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(record)
         require_owner(record["user_id"])
         if request.method == "DELETE":
@@ -180,7 +192,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
         resume = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
         number, quote = None, None
@@ -193,28 +205,32 @@ def create_app(config=None):
             content, = json_fields("content")
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        spent = None
+        started = spent = None
         if resume["user_id"] != g.user["id"]:
-            spent = review_seconds(resume_id)
-            if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+            started, spent = review_timing(resume_id, g.user["id"])
+            if number is None or review_sections(content) is None or review_wait_error(spent):
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
+                                          review_started_at=started)
+        if comment is None:
+            abort(409)
+        return jsonify(comment), 201, {"Location": url_for("comment", comment_id=comment["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
         record = existing_comment(comment_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             if record["author_id"] != g.user["id"]:
                 existing_resume(record["resume_id"])
             return jsonify(record)
         require_owner(record["author_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_comment(comment_id)}
-        existing_resume(record["resume_id"])
+        resume = existing_resume(record["resume_id"])
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
-        if review_sections(record["content"]) is not None and review_sections(content) is None:
+        if peer_review_parts(resume, record) is not None and review_sections(content) is None:
             abort(400)
         return {"changed": database.update_comment(comment_id, content)}
 

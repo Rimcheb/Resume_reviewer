@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from flask import g
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend.feedback_client import FeedbackClient
 
 
@@ -17,7 +17,7 @@ class FeedbackClientTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.app = create_app({'TESTING': True, 'DATABASE_URL': None,
+        self.app = create_test_app({'TESTING': True, 'DATABASE_URL': None,
                                'DATABASE': str(Path(folder.name) / 'web.sqlite'),
                                'SECRET_KEY': 'test-web-key', 'FEEDBACK_API_KEY': 'test-api-key',
                                'FEEDBACK_API_URL': 'http://feedback:10000', 'SESSION_COOKIE_SECURE': False})
@@ -34,6 +34,28 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertEqual(sent.get_header('X-user-id'), '7')
             self.assertEqual(json.loads(sent.data), {'content': 'Useful advice'})
             self.assertEqual(sent.full_url, 'http://feedback:10000/api/resumes/3/comments')
+
+    def test_web_readiness_sends_the_key_without_a_user_and_handles_rejection(self):
+        web = self.app.test_client()
+        with patch('backend.feedback_client.urlopen', return_value=io.BytesIO(b'{"status": "ready"}')) as send:
+            self.assertEqual(web.get('/ready').status_code, 200)
+        sent = send.call_args.args[0]
+        self.assertEqual(sent.full_url, 'http://feedback:10000/ready')
+        self.assertEqual(sent.get_header('Authorization'), 'Bearer test-api-key')
+        self.assertIsNone(sent.get_header('X-user-id'))
+
+        for status in (400, 401, 403, 404):
+            error = HTTPError(sent.full_url, status, 'Probe rejected', None, io.BytesIO())
+            with self.subTest(status=status), patch('backend.feedback_client.urlopen', side_effect=error):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), (503, {'status': 'unavailable'}))
+
+    def test_web_readiness_rejects_unexpected_payloads(self):
+        web = self.app.test_client()
+        for body in (b'null', b'[]', b'{"status": "ok"}', b'not JSON'):
+            with self.subTest(body=body), patch('backend.feedback_client.urlopen', return_value=io.BytesIO(body)):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), (503, {'status': 'unavailable'}))
 
     def test_outage_marks_web_unready_and_returns_a_plain_retryable_page(self):
         web = self.app.test_client()

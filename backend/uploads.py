@@ -7,9 +7,10 @@ import subprocess
 import sys
 from threading import BoundedSemaphore
 
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+from backend.resume_limits import MAX_UPLOAD_BYTES, RESUME_LIMIT
+
 TOO_BIG = f"File too big. Upload something under {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, or paste the text instead."
-MAX_RESULT_BYTES = 160000
+MAX_RESULT_BYTES = 8 * RESUME_LIMIT  # Allow space for JSON escaping and the over-limit character.
 PARSE_TIMEOUT_SECONDS = 10
 # Per web process; do not queue unlimited document parsers behind a busy server.
 _PARSER_SLOTS = BoundedSemaphore(2)

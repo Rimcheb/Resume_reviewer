@@ -9,25 +9,17 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from backend import database
 from backend.auth import login_required
-from backend.comments import (
-    COMMENT_LIMIT,
-    DEEP_REVIEW_SECONDS,
-    SECTION_LIMIT,
-    SECTIONS,
-    line_count,
-    resume_version,
-    review_sections,
-    review_started,
-    timer_context,
-)
+from backend.comments import DEEP_REVIEW_SECONDS, line_count, resume_version, review_started, timer_context
+from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
+from backend.resume_limits import RESUME_LIMIT
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
+from backend.review_credits import FREE_POSTS, remaining_posts
 
 bp = Blueprint("resumes", __name__)
 
-RESUME_LIMIT = 20000
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
@@ -90,8 +82,7 @@ def resumes_allowed(user_id):
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
     ponytail: extra reviews only bank more posts; priority matching for them can come later.
     """
-    balance = database.review_balance(user_id)
-    return max(0, balance["given"] + 1 - balance["posted"])
+    return remaining_posts(database.review_balance(user_id))
 
 
 NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
@@ -134,8 +125,10 @@ def create():
         return submission_form(content, target_field, feedback_request, error), 400
     resume = database.create_resume(
         g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request),
-        share_token=chosen_share_token(),
+        share_token=chosen_share_token(), free_posts=FREE_POSTS,
     )
+    if resume is None:
+        return render_template("error.html", message=NEED_REVIEW), 403
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
 
@@ -150,12 +143,18 @@ def detail(resume_id):
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
-        elapsed = int(time.time()) - review_started(resume_id)
+        if request.method == "HEAD":
+            started = database.get_review_start(resume_id, g.user["id"])
+        else:
+            started = review_started(resume_id)
+            if started is None:
+                abort(404)
+        elapsed = 0 if started is None else int(time.time()) - started
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
-        parts = review_sections(comment["content"])
-        if parts is not None and comment["author_id"] != resume["user_id"]:
+        parts = peer_review_parts(resume, comment)
+        if parts is not None:
             reviews.append({"comment": comment, "parts": parts})
     return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
                            ratings=database.list_ratings(resume_id),
@@ -218,7 +217,8 @@ def shared(token):
     resume = database.get_resume_by_token(token) if len(token) <= 64 else None
     if resume is None:
         abort(404)
-    grant_shared_view(token)
+    if request.method == "GET":
+        grant_shared_view(token)
     return redirect(url_for("resumes.detail", resume_id=resume["id"]))
 
 

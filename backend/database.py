@@ -34,10 +34,11 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None):
-    """Save validated submission fields and return a plain resume record."""
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, free_posts=None):
+    """Save a resume, or return None when the requested posting allowance is used up."""
+    options = {} if free_posts is None else {"free_posts": free_posts}
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request, share_token
+        user_id, content, target_field, feedback_request, share_token, **options
     )
 
 
@@ -58,10 +59,12 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
-    """Save validated comment text, with review time and the resume line it is about."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                   review_started_at=None):
+    """Save the comment, or return None if the checked review timer ended."""
+    options = {} if review_started_at is None else {"review_started_at": review_started_at}
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text
+        resume_id, author_id, content, review_seconds, line_number, line_text, **options
     )
 
 

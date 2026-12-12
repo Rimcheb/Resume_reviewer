@@ -12,6 +12,19 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 
+def require(condition, message):
+    """Stop at the first failed smoke check and say what was expected."""
+    if not condition:
+        raise SystemExit(f"Service check failed. {message}")
+
+
+def page_value(html, pattern, description):
+    """Find a value in the rendered app page or report what was missing."""
+    match = re.search(pattern, html)
+    require(match is not None, f"Could not find {description}.")
+    return match.group(1)
+
+
 class Browser:
     def __init__(self, base):
         self.base = base
@@ -22,7 +35,8 @@ class Browser:
             return response.read().decode()
 
     def post(self, page, path, **fields):
-        token = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', self.get(page))[1]
+        token = page_value(self.get(page), r'name="csrf_token"[^>]*value="([^"]+)"',
+                           f"the CSRF token on {page}")
         body = urlencode({**fields, 'csrf_token': token}).encode()
         with self.client.open(Request(self.base + path, body), timeout=20) as response:
             return urlsplit(response.url).path, response.read().decode()
@@ -45,62 +59,83 @@ def main():
         args.state.write_text(json.dumps(state))
     else:
         state = json.loads(args.state.read_text())
-    browsers = [Browser(base), Browser(base)]
-    assert json.loads(browsers[0].get('/health'))['status'] == 'ok'
-    assert json.loads(browsers[0].get('/ready'))['status'] == 'ready'
-    for role, browser in zip(('writer', 'reviewer'), browsers):
+    owner = Browser(base)
+    peer = Browser(base)
+    browsers = (('writer', owner), ('reviewer', peer))
+    for path, expected_status in (('/health', 'ok'), ('/ready', 'ready')):
+        try:
+            status = json.loads(owner.get(path)).get('status')
+        except HTTPError as error:
+            status_code = error.code
+            error.close()
+            raise SystemExit(f"Service check failed. {path} returned HTTP {status_code}. Expected HTTP 200.") from None
+        require(status == expected_status, f"{path} returned {status!r}. Expected {expected_status!r}.")
+    for role, browser in browsers:
         credentials = dict(email=f'service-test-{role}-{state["tag"]}@example.com', password=state['password'])
         if args.mode == 'create':
-            assert browser.post('/register', '/register', display_name='Test ' + role.title(), **credentials)[0] == '/login'
-        assert browser.post('/login', '/login', **credentials)[0] == '/resumes'
-    owner, peer = browsers
+            registration_path, _ = browser.post('/register', '/register',
+                                                display_name='Test ' + role.title(), **credentials)
+            require(registration_path == '/login', f"The {role}'s registration did not reach the login page.")
+        login_path, _ = browser.post('/login', '/login', **credentials)
+        require(login_path == '/resumes', f"The {role}'s login did not open the résumé feed.")
     resume = 'Fictional service test ' + state['tag'] + ': built a scheduling tool for classmates.'
     comment = 'Explain your own contribution and what you learned.'
     if args.mode == 'create':
         path, body = owner.post('/resumes/new', '/resumes', resume=resume,
                                 target_field='Software engineering', feedback_request='Check clarity.')
-        assert re.fullmatch(r'/resumes/\d+', path) and resume in body
+        require(re.fullmatch(r'/resumes/\d+', path) and resume in body,
+                "The writer's submission did not open its saved résumé.")
         state['path'] = path
         args.state.write_text(json.dumps(state))
         # Start the real review timer before measuring the five-minute minimum.
         review_page = peer.get(path)
-        minimum = int(re.search(r'id="review-timer"[^>]*data-min="(\d+)"', review_page)[1])
+        minimum = int(page_value(review_page, r'id="review-timer"[^>]*data-min="(\d+)"',
+                                 "the peer review timer"))
         print(f'Waiting {minimum} seconds for the review timer.', flush=True)
         time.sleep(minimum + 1)
-        assert comment in peer.post(path, path + '/comments', line='1', clarity=comment, formatting='Use clear headings.',
-                                    role_fit='Name the role.', top_changes='Lead with a project.')[1]
+        _, discussion = peer.post(path, path + '/comments', line='1', clarity=comment,
+                                  formatting='Use clear headings.', role_fit='Name the role.',
+                                  top_changes='Lead with a project.')
+        require(comment in discussion, "The review was missing after posting it.")
         body = owner.get(path)
-        rating_path = re.search(r'action="(/comments/\d+/rating)"', body)[1]
+        rating_path = page_value(body, r'action="(/comments/\d+/rating)"', "the owner's rating form")
         state['rating_path'] = rating_path
         args.state.write_text(json.dumps(state))
-        assert 'Owner rated this helpful' in owner.post(path, rating_path, helpful='1')[1]
-        for method in ('edit', 'delete'):
+        _, rated_discussion = owner.post(path, rating_path, helpful='1')
+        require('Owner rated this helpful' in rated_discussion, "The helpful rating was missing after saving it.")
+        for action in ('edit', 'delete'):
             try:
-                if method == 'edit':
+                if action == 'edit':
                     peer.get(path + '/edit')
                 else:
                     peer.post(path, path + '/delete')
             except HTTPError as error:
-                assert error.code == 403
+                status = error.code
                 error.close()
+                require(status == 403, f"The reviewer's {action} request returned HTTP {status}. Expected HTTP 403.")
             else:
-                raise AssertionError('Another user can change the owner resume')
+                raise SystemExit(f"Service check failed. The reviewer's {action} request should return HTTP 403.")
         try:
-            owner.client.open(Request(base + path + '/comments', urlencode({'comment': 'No token'}).encode()), timeout=20)
+            request = Request(base + path + '/comments', urlencode({'comment': 'No token'}).encode())
+            with owner.client.open(request, timeout=20) as response:
+                status = response.status
         except HTTPError as error:
-            assert error.code == 400
+            status = error.code
             error.close()
-        else:
-            raise AssertionError('Missing CSRF token accepted')
-    for browser in browsers:
+        require(status == 400, f"The request without a CSRF token returned HTTP {status}. Expected HTTP 400.")
+
+    require('path' in state, "The state file has no saved discussion. Run create before verify.")
+    for role, browser in browsers:
         body = browser.get(state['path'])
-        assert resume in body and comment in body and 'Owner rated this helpful' in body
-        assert 'Test Reviewer' in body
-        assert 'app-header' in body and 'review-grid' in body
-    assert 'class="badge">Your résumé' in owner.get('/my-resumes')
-    assert 'Your résumé' not in peer.get('/my-resumes')
-    assert state['path'] in owner.get('/resumes?field=Software+engineering')
-    print(args.mode + ': health/readiness, both logins, blue UI, resume, peer feedback and rating passed.')
+        require(resume in body and comment in body and 'Owner rated this helpful' in body,
+                f"The {role}'s discussion was missing the saved résumé, review, or rating.")
+        require('Test Reviewer' in body, f"The {role}'s discussion did not show the reviewer's name.")
+        require('app-header' in body and 'review-grid' in body, f"The {role}'s discussion layout was missing.")
+    require('class="badge">Your résumé' in owner.get('/my-resumes'), "The writer's résumé was missing from My Résumés.")
+    require('Your résumé' not in peer.get('/my-resumes'), "The reviewer saw an unexpected résumé in My Résumés.")
+    require(state['path'] in owner.get('/resumes?field=Software+engineering'),
+            "The saved résumé was missing from the Software engineering feed.")
+    print(args.mode + ': health/readiness, both logins, page layout, resume, peer feedback and rating passed.')
     print('Discussion:', base + state['path'])
     print('Private test state:', args.state)
 
