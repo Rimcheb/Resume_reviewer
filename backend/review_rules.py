@@ -75,13 +75,23 @@ def review_sections(content):
     Line endings are normalized first: browsers send CRLF when a form is edited.
     """
     lines = content.replace("\r\n", "\n").split("\n")
-    starts = [i for i, line in enumerate(lines) if line in HEADINGS]
-    if [lines[i] for i in starts] != list(HEADINGS) or starts[0] != 0:
+    if lines[0] != HEADINGS[0]:
         return None
-    ends = starts[1:] + [len(lines)]
-    values = {key: "\n".join(lines[start + 1:end]).strip()
-              for (key, _, _), start, end in zip(SECTIONS, starts, ends)}
-    return values if all(values.values()) else None
+
+    heading_lines = [index for index, line in enumerate(lines) if line in HEADINGS]
+    if len(heading_lines) != len(SECTIONS):
+        return None
+    section_ends = heading_lines[1:] + [len(lines)]
+
+    answers = {}
+    for (field, label, _), start, end in zip(SECTIONS, heading_lines, section_ends):
+        if lines[start] != f"{label}:":
+            return None
+        answer = "\n".join(lines[start + 1:end]).strip()
+        if not answer:
+            return None
+        answers[field] = answer
+    return answers
 
 
 def peer_review_parts(resume, comment):
