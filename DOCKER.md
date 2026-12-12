@@ -101,6 +101,7 @@ built image and share one feedback service and the project's own Postgres volume
   docker compose up -d --wait db
   docker compose run --rm --no-deps feedback python -m scripts.initialize_services
   docker compose up -d --wait
+  echo "Primary web container: $(docker compose ps -q web)"
   docker compose run --detach --rm --no-deps --pull never --name resume-two-web-extra \
     --publish 127.0.0.1:5012:10000 web
   curl -fsS http://127.0.0.1:5011/ready
@@ -110,10 +111,13 @@ built image and share one feedback service and the project's own Postgres volume
 
 In one browser, sign in and submit a fictional résumé at http://127.0.0.1:5011.
 Open the same résumé path on port 5012. You should still be signed in. Edit the
-résumé on 5012 and reload it on 5011 to see the change. Run
-`docker compose -p resume-two-web stop web` and reload on 5012 again. The second
+résumé on 5012 and reload it on 5011 to see the change. Use the primary container ID printed above
+with `docker stop <primary-id>` and reload on 5012 again. The second
 instance can still serve the account and saved résumé. Finish with
 `docker stop resume-two-web-extra` and `docker compose -p resume-two-web down`.
+
+A manual CI run also stops the first web instance and verifies the saved
+discussion through the second one before testing a backup restore.
 
 Both instances use the same `SECRET_KEY` to read the browser's signed session
 cookie, which applies to the hostname on either port. Accounts, résumés, reviews
