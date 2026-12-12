@@ -11,7 +11,8 @@ from werkzeug.exceptions import HTTPException
 from backend import database, sqlite_storage
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_viewer
-from backend.resumes import FREE_POSTS, MAX_PAGE, PAGE_SIZE, redact, submission_error
+from backend.review_credits import FREE_POSTS
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error
 from backend.review_rules import (
     comment_error, peer_review_parts, resume_lines, review_sections, review_seconds, review_wait_error,
 )
