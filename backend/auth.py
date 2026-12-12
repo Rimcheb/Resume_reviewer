@@ -11,6 +11,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend import database
 from backend.models import FIELDS
+from backend.review_credits import remaining_posts
 
 bp = Blueprint("auth", __name__)
 
@@ -156,14 +157,19 @@ def valid_display_name(value):
 @login_required
 def account():
     """Show the current user's account without exposing password data."""
+    error = None
     if request.method == "POST":
         display_name = request.form.get("display_name", "").strip()
-        if not valid_display_name(display_name):
-            return render_template("account.html", balance=database.review_balance(g.user["id"]), fields=FIELDS, chosen=g.user["review_fields"], error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
-        database.update_display_name(g.user["id"], display_name)
-        flash("Display name updated.")
-        return redirect(url_for("auth.account"), code=303)
-    return render_template("account.html", balance=database.review_balance(g.user["id"]), fields=FIELDS, chosen=g.user["review_fields"])
+        if valid_display_name(display_name):
+            database.update_display_name(g.user["id"], display_name)
+            flash("Display name updated.")
+            return redirect(url_for("auth.account"), code=303)
+        error = "Use a display name with 1 to 80 characters, without @ or control characters."
+    balance = database.review_balance(g.user["id"])
+    return render_template(
+        "account.html", balance=balance, remaining_posts=remaining_posts(balance),
+        fields=FIELDS, chosen=g.user["review_fields"], error=error,
+    ), 400 if error else 200
 
 
 @bp.post("/account/fields")
