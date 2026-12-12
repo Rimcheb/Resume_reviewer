@@ -26,15 +26,13 @@ reviews. Running it again preserves balances and ratings.
 
 Open /ready, sign in with two test accounts, submit a sample resume, and comment
 from the second account. Push a change to the linked preview branch. Confirm Vercel
-deploys the new commit and both users can read the same discussion. After this Postgres support is reviewed and merged into main, select main as
-the production branch and use separate Production secrets and a production database.
-The current main branch uses SQLite until this PR is merged.
+deploys the new commit and both users can read the same discussion. To deploy
+reviewed `main` to a separate Production environment, configure that environment
+with its own stable `SECRET_KEY` and Postgres `DATABASE_URL`. Use the same values
+across instances of that environment so sessions and saved records survive
+requests routed to a different instance.
 
-The same DATABASE_URL setting works on Render. A free Render web service cannot
-keep a local SQLite database across restarts or redeploys. Initialize a new, empty
-Postgres database once; do not put init-db in the build or start command. Existing
-SQLite data needs a separately tested transfer. Do not delete or reinitialize an
-existing database to fix a readiness error.
+The same Postgres settings work with the [Render startup instructions](docs/FLASK_FOUNDATION.md#render-startup).
 
 Before sharing a preview, check it in a signed-out browser. Vercel deployment
 protection may require a team login even when the build succeeds. The project
