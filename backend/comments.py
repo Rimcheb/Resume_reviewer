@@ -97,6 +97,8 @@ def create(resume_id):
             if comment is not None:
                 return redirect(url_for("resumes.detail", resume_id=resume_id,
                                         _anchor=f"comment-{comment['id']}"), code=303)
+            if database.get_resume_by_id(resume_id) is None:
+                abort(404)
             spent = None
             error = "The review timer changed. Check the timer on the resume, then return to this draft."
     reopen_resume = reopen_resume or (not is_owner and spent is None)

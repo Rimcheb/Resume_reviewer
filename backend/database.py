@@ -65,7 +65,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
                    review_started_at=None):
-    """Save a comment, return None for a peer timer retry, or raise CommentRejected."""
+    """Save a comment, or return None if the résumé or checked timer disappeared.
+
+    A service rejection of the submitted fields raises CommentRejected instead.
+    """
     options = {} if review_started_at is None else {"review_started_at": review_started_at}
     return current_app.extensions["feedback"].create_comment(
         resume_id, author_id, content, review_seconds, line_number, line_text, **options

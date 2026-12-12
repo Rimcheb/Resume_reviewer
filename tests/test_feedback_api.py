@@ -64,6 +64,17 @@ class FeedbackAPITests(unittest.TestCase):
             conflict = self.call('POST', path, fields, self.peer)
         self.assertEqual((conflict.status_code, conflict.json), (409, {'error': 'Conflict'}))
 
+    def test_followup_reports_a_resume_deleted_during_the_write(self):
+        resume = self.resume()
+
+        def delete_before_save(resume_id, *args, **kwargs):
+            self.assertTrue(database.delete_resume(resume_id))
+            return None
+
+        with patch.object(database, 'create_comment', side_effect=delete_before_save):
+            response = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': 'Thanks!'})
+        self.assertEqual(response.status_code, 404)
+
     def test_authentication_required_even_with_a_forged_user_header(self):
         self.assertEqual(self.client.get('/health').status_code, 200)
         self.assertEqual(self.client.get('/ready').status_code, 200)

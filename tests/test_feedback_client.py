@@ -61,7 +61,6 @@ class FeedbackClientTests(unittest.TestCase):
 
     def test_outage_marks_web_unready_and_returns_a_plain_retryable_page(self):
         web = self.app.test_client()
-        from backend import database
         with self.app.app_context():
             user = database.create_user('test@example.com', 'unused', 'Test')
         with web.session_transaction() as session:
@@ -138,7 +137,7 @@ class FeedbackClientTests(unittest.TestCase):
             with self.subTest(status=status):
                 with patch('backend.comments.review_timing', return_value=(100, 360)):
                     response = self.post_comment(web, draft, io.BytesIO(json.dumps(resume).encode()),
-                                                 self.comment_error(status, body))
+                                                 self.comment_error(status, body), io.BytesIO(json.dumps(resume).encode()))
                 self.assertEqual(response.status_code, 400)
                 self.assertIn(draft['clarity'], response.text)
                 self.assertIn('The review timer changed.', response.text)
