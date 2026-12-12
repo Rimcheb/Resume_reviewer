@@ -13,7 +13,8 @@ from backend.models import FIELDS
 from backend.permissions import require_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
 from backend.review_rules import (
-    comment_error, peer_review_parts, resume_lines, review_sections, review_seconds, review_wait_error,
+    comment_error, is_valid_structured_review, peer_review_parts, resume_lines,
+    review_seconds, review_wait_error,
 )
 
 
@@ -198,7 +199,7 @@ def create_app(config=None):
         spent = None
         if resume["user_id"] != g.user["id"]:
             spent = review_seconds(resume_id, g.user["id"])
-            if number is None or review_sections(content) is None or review_wait_error(spent):
+            if number is None or not is_valid_structured_review(content) or review_wait_error(spent):
                 abort(400)
         return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
 
@@ -216,7 +217,7 @@ def create_app(config=None):
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
-        if peer_review_parts(resume, record) is not None and review_sections(content) is None:
+        if peer_review_parts(resume, record) is not None and not is_valid_structured_review(content):
             abort(400)
         return {"changed": database.update_comment(comment_id, content)}
 
