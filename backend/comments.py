@@ -64,7 +64,9 @@ def create(resume_id):
     require_viewer(resume)
     is_owner = resume["user_id"] == g.user["id"]
     started = spent = None
-    line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
+    line = request.form.get("line", "")
+    reopen_resume = False
+    line_number, line_problem = line_error(line, resume, required=not is_owner)
     if is_owner:  # owner follow-ups are not timed, and the line is optional
         content = request.form.get("comment", "")
         error = comment_error(content)
@@ -76,19 +78,34 @@ def create(resume_id):
         error = review_wait_error(spent)
     if error is None:
         line_text = resume_lines(resume)[line_number - 1] if line_number else None
-        comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
-                                          line_number=line_number, line_text=line_text, review_started_at=started)
-        if comment is not None:
-            return redirect(url_for("resumes.detail", resume_id=resume_id,
-                                    _anchor=f"comment-{comment['id']}"), code=303)
-        error = "Open the resume page again to start a new review."
-        spent = None
+        try:
+            comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
+                                              line_number=line_number, line_text=line_text, review_started_at=started)
+        except database.CommentRejected:
+            error = "Check your comment and try posting this draft again."
+            if line_number is not None:
+                current_resume = database.get_resume_by_id(resume_id)
+                if current_resume is None:
+                    abort(404)
+                require_viewer(current_resume)
+                if resume_version(current_resume) != resume_version(resume):
+                    line = ""
+                    reopen_resume = True
+                    error = "The resume changed while you were posting. Check it and choose the line again."
+                resume = current_resume
+        else:
+            if comment is not None:
+                return redirect(url_for("resumes.detail", resume_id=resume_id,
+                                        _anchor=f"comment-{comment['id']}"), code=303)
+            spent = None
+            error = "The review timer changed. Check the timer on the resume, then return to this draft."
+    reopen_resume = reopen_resume or (not is_owner and spent is None)
     # Keep the draft and any still-active countdown.
     return render_template("comment_form.html", resume=resume, content=content or "",
                            error=error, comment_limit=COMMENT_LIMIT, comment=None,
                            sections=None if is_owner else SECTIONS,
                            section_limit=SECTION_LIMIT, values=request.form,
-                           line=request.form.get("line", ""), line_count=line_count(resume),
+                           line=line, line_count=line_count(resume), reopen_resume=reopen_resume,
                            line_required=not is_owner, version=resume_version(resume),
                            **timer_context(spent)), 400
 

@@ -2,6 +2,10 @@
 from flask import current_app
 
 
+class CommentRejected(Exception):
+    """The feedback service rejected the submitted comment fields."""
+
+
 def init_app(app):
     """Initialize the chosen backend once and keep it on this app."""
     backend = app.config["STORAGE_BACKEND"]
@@ -61,7 +65,7 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
                    review_started_at=None):
-    """Save the comment, or return None if the checked review timer ended."""
+    """Save a comment, return None for a peer timer retry, or raise CommentRejected."""
     options = {} if review_started_at is None else {"review_started_at": review_started_at}
     return current_app.extensions["feedback"].create_comment(
         resume_id, author_id, content, review_seconds, line_number, line_text, **options

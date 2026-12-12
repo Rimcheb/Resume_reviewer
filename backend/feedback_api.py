@@ -209,8 +209,10 @@ def create_app(config=None):
         started = spent = None
         if resume["user_id"] != g.user["id"]:
             started, spent = review_timing(resume_id, g.user["id"])
-            if number is None or not is_valid_structured_review(content) or review_wait_error(spent):
+            if number is None or not is_valid_structured_review(content):
                 abort(400)
+            if review_wait_error(spent):
+                return {"error": "Bad Request", "code": "review_timer_not_ready"}, 400
         comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
                                           review_started_at=started)
         if comment is None:

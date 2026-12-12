@@ -4,6 +4,7 @@ import time
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from backend import database
 from backend.review_rules import review_content
@@ -44,6 +45,24 @@ class FeedbackAPITests(unittest.TestCase):
         ))
         self.assertIsNone(error)
         return content
+
+    def test_comment_post_distinguishes_invalid_input_and_both_timer_races(self):
+        resume = self.resume()
+        path = f'/api/resumes/{resume["id"]}/comments'
+        content = self.review_text()
+        fields = {'content': content, 'line_number': 1, 'line_text': resume['content']}
+
+        invalid = self.call('POST', path, {**fields, 'line_text': 'Outdated line'}, self.peer)
+        self.assertEqual((invalid.status_code, invalid.json), (400, {'error': 'Bad Request'}))
+        no_timer = self.call('POST', path, fields, self.peer)
+        self.assertEqual(no_timer.status_code, 400)
+        self.assertEqual(no_timer.json['code'], 'review_timer_not_ready')
+
+        with self.app.app_context():
+            database.start_review(resume['id'], self.peer['id'], int(time.time()) - 360)
+        with patch('backend.feedback_api.database.create_comment', return_value=None):
+            conflict = self.call('POST', path, fields, self.peer)
+        self.assertEqual((conflict.status_code, conflict.json), (409, {'error': 'Conflict'}))
 
     def test_authentication_required_even_with_a_forged_user_header(self):
         self.assertEqual(self.client.get('/health').status_code, 200)

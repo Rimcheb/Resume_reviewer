@@ -6,11 +6,22 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import abort, g, session
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden
+from werkzeug.exceptions import BadRequest, Forbidden
+
+from backend.database import CommentRejected
 
 
 class FeedbackUnavailable(Exception):
     """The web app could not complete a request to its feedback service."""
+
+
+def _review_timer_rejected(error):
+    """Recognize the API's timer-specific validation response."""
+    try:
+        payload = json.load(error)
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("code") == "review_timer_not_ready"
 
 
 class FeedbackClient:
@@ -22,7 +33,7 @@ class FeedbackClient:
         self.url = url.rstrip("/")
         self.key = key
 
-    def request(self, method, path, data=None, missing_ok=False, health=False):
+    def request(self, method, path, data=None, missing_ok=False, health=False, *, timer_conflict_ok=False):
         headers = {"Accept": "application/json", "Authorization": "Bearer " + self.key}
         if not health:
             user = getattr(g, "user", None)
@@ -40,7 +51,9 @@ class FeedbackClient:
                 return json.load(response)
         except HTTPError as error:
             status = error.code
-            error.close()
+            with error:
+                if timer_conflict_ok and (status == 409 or (status == 400 and _review_timer_rejected(error))):
+                    return None
             if status == 404 and missing_ok:
                 return None
             if not health and status in (400, 403, 404, 409):
@@ -95,9 +108,9 @@ class FeedbackClient:
         if line_number is not None:
             fields.update(line_number=line_number, line_text=line_text)
         try:
-            return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
-        except (BadRequest, Conflict):
-            return None
+            return self.request("POST", f"/api/resumes/{resume_id}/comments", fields, timer_conflict_ok=True)
+        except BadRequest:
+            raise CommentRejected() from None
 
     def list_comments(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}/comments")

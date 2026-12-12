@@ -10,6 +10,8 @@ from urllib.error import HTTPError, URLError
 
 from flask import g
 from app_fixtures import create_test_app
+from backend import database
+from backend.comments import resume_version
 from backend.feedback_client import FeedbackClient
 
 
@@ -77,3 +79,68 @@ class FeedbackClientTests(unittest.TestCase):
     def test_configured_service_requires_a_key(self):
         with self.assertRaises(RuntimeError):
             FeedbackClient('http://feedback:10000', '')
+
+    def comment_form(self, *, peer=False):
+        self.app.config['WTF_CSRF_ENABLED'] = False
+        with self.app.app_context():
+            user = database.create_user('author@example.com', 'unused', 'Author')
+        resume = {'id': 3, 'user_id': user['id'] + int(peer), 'content': 'First line\nOld line',
+                  'target_field': 'Research', 'share_token': None}
+        web = self.app.test_client()
+        with web.session_transaction() as session:
+            session['user_id'] = user['id']
+        return web, resume
+
+    def post_comment(self, web, fields, *responses):
+        with patch('backend.feedback_client.urlopen', side_effect=responses):
+            return web.post('/resumes/3/comments', data=fields)
+
+    def comment_error(self, status, body=b'{"error":"Bad Request"}'):
+        return HTTPError('http://feedback:10000/api/resumes/3/comments', status, 'Rejected',
+                         None, io.BytesIO(body))
+
+    def test_rejected_owner_followup_keeps_the_draft_with_no_timer_prompt(self):
+        web, resume = self.comment_form()
+        draft = {'comment': 'Please clarify the next steps.'}
+        response = self.post_comment(web, draft, io.BytesIO(json.dumps(resume).encode()),
+                                     self.comment_error(400))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(draft['comment'], response.text)
+        self.assertIn('Check your comment and try posting this draft again.', response.text)
+        self.assertNotIn('review timer', response.text)
+        self.assertNotIn('Open the resume in a new tab', response.text)
+
+    def test_rejected_stale_line_refreshes_the_form_and_allows_a_corrected_retry(self):
+        web, resume = self.comment_form()
+        current_resume = {**resume, 'content': 'Updated first line'}
+        draft = {'comment': 'Please clarify the next steps.', 'line': '2', 'version': resume_version(resume)}
+        response = self.post_comment(web, draft, io.BytesIO(json.dumps(resume).encode()),
+                                     self.comment_error(400), io.BytesIO(json.dumps(current_resume).encode()))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(draft['comment'], response.text)
+        self.assertIn('The resume changed while you were posting.', response.text)
+        self.assertIn(f'name="version" value="{resume_version(current_resume)}"', response.text)
+        self.assertIn('max="1" value=""', response.text)
+        self.assertIn('Open the resume in a new tab', response.text)
+        self.assertNotIn('review timer', response.text)
+
+        fixed = {**draft, 'line': '1', 'version': resume_version(current_resume)}
+        retried = self.post_comment(web, fixed, io.BytesIO(json.dumps(current_resume).encode()),
+                                    io.BytesIO(b'{"id": 17}'))
+        self.assertEqual((retried.status_code, retried.location), (303, '/resumes/3#comment-17'))
+
+    def test_review_timer_races_keep_the_draft_and_guide_the_retry(self):
+        web, resume = self.comment_form(peer=True)
+        draft = {'line': '1', 'clarity': 'My review draft', 'formatting': 'Use shorter headings.',
+                 'role_fit': 'Mention the intended role.', 'top_changes': 'Lead with your result.'}
+        cases = ((400, b'{"code":"review_timer_not_ready"}'), (409, b'{"error":"Conflict"}'))
+        for status, body in cases:
+            with self.subTest(status=status):
+                with patch('backend.comments.review_timing', return_value=(100, 360)):
+                    response = self.post_comment(web, draft, io.BytesIO(json.dumps(resume).encode()),
+                                                 self.comment_error(status, body))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(draft['clarity'], response.text)
+                self.assertIn('The review timer changed.', response.text)
+                self.assertIn('target="_blank" rel="noopener">Open the resume in a new tab', response.text)
+                self.assertNotIn('id="review-timer"', response.text)
