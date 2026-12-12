@@ -3,6 +3,7 @@
 import argparse
 from http.cookiejar import CookieJar
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -10,6 +11,9 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPCookieProcessor, Request
+
+
+RESUME_PATH = re.compile(r'/resumes/[0-9]+')
 
 
 def require(condition, message):
@@ -23,6 +27,39 @@ def page_value(html, pattern, description):
     match = re.search(pattern, html)
     require(match is not None, f"Could not find {description}.")
     return match.group(1)
+
+
+def create_state(path):
+    """Reserve a new private state file before starting registrations."""
+    state = {'tag': secrets.token_hex(5), 'password': secrets.token_urlsafe(24)}
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as state_file:
+            json.dump(state, state_file)
+    except FileExistsError:
+        raise SystemExit("Service check failed. The state file already exists. Use a new --state path for create.") from None
+    except OSError:
+        raise SystemExit("Service check failed. Could not create the state file. Check its directory and permissions.") from None
+    return state
+
+
+def read_state(path):
+    """Read the credentials and discussion saved by create."""
+    invalid = "The state file is invalid or incomplete. Use a state file from a completed create run."
+    try:
+        state = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        raise SystemExit("Service check failed. The state file is missing. Run create with this --state path first.") from None
+    except OSError:
+        raise SystemExit("Service check failed. Could not read the state file. Check its path and permissions.") from None
+    except ValueError:
+        raise SystemExit(f"Service check failed. {invalid}") from None
+    require(isinstance(state, dict), invalid)
+    for key in ('tag', 'password', 'path'):
+        value = state.get(key)
+        require(isinstance(value, str) and value.strip(), invalid)
+    require(RESUME_PATH.fullmatch(state['path']), invalid)
+    return state
 
 
 class Browser:
@@ -53,23 +90,26 @@ def main():
     address = urlsplit(base)
     if address.hostname not in ('localhost', '127.0.0.1', '::1') or address.scheme != 'http':
         parser.error('Use the local Docker URL; this script is not for public deployments.')
-    if args.mode == 'create':
-        state = {'tag': secrets.token_hex(5), 'password': secrets.token_urlsafe(24)}
-        args.state.touch(mode=0o600, exist_ok=False)
-        args.state.write_text(json.dumps(state))
-    else:
-        state = json.loads(args.state.read_text())
+    if args.mode == 'verify':
+        state = read_state(args.state)
     owner = Browser(base)
     peer = Browser(base)
     browsers = (('writer', owner), ('reviewer', peer))
     for path, expected_status in (('/health', 'ok'), ('/ready', 'ready')):
         try:
-            status = json.loads(owner.get(path)).get('status')
+            result = json.loads(owner.get(path))
         except HTTPError as error:
             status_code = error.code
             error.close()
             raise SystemExit(f"Service check failed. {path} returned HTTP {status_code}. Expected HTTP 200.") from None
-        require(status == expected_status, f"{path} returned {status!r}. Expected {expected_status!r}.")
+        except OSError:
+            raise SystemExit(f"Service check failed. Could not reach {path}. Start the local services and retry.") from None
+        except ValueError:
+            raise SystemExit(f"Service check failed. {path} did not return valid JSON.") from None
+        status = result.get('status') if isinstance(result, dict) else None
+        require(status == expected_status, f"{path} did not report {expected_status!r}.")
+    if args.mode == 'create':
+        state = create_state(args.state)
     for role, browser in browsers:
         credentials = dict(email=f'service-test-{role}-{state["tag"]}@example.com', password=state['password'])
         if args.mode == 'create':
@@ -83,7 +123,7 @@ def main():
     if args.mode == 'create':
         path, body = owner.post('/resumes/new', '/resumes', resume=resume,
                                 target_field='Software engineering', feedback_request='Check clarity.')
-        require(re.fullmatch(r'/resumes/\d+', path) and resume in body,
+        require(RESUME_PATH.fullmatch(path) and resume in body,
                 "The writer's submission did not open its saved résumé.")
         state['path'] = path
         args.state.write_text(json.dumps(state))
@@ -124,7 +164,6 @@ def main():
             error.close()
         require(status == 400, f"The request without a CSRF token returned HTTP {status}. Expected HTTP 400.")
 
-    require('path' in state, "The state file has no saved discussion. Run create before verify.")
     for role, browser in browsers:
         body = browser.get(state['path'])
         require(resume in body and comment in body and 'Owner rated this helpful' in body,
