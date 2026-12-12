@@ -275,8 +275,102 @@ button:disabled {
     margin-top: var(--space-4);
 }
 
-.resume-summary h2 {
-    margin-bottom: 0;
+.resume-list-page .filter-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+    background: var(--color-tint);
+}
+
+.filter-form label, .filter-form a {
+    grid-column: 1 / -1;
+}
+
+.filter-form select {
+    padding-block: var(--space-2);
+}
+
+.resume-list-page .resume-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+
+.resume-summary {
+    align-content: start;
+    justify-items: start;
+    gap: var(--space-2);
+    padding: var(--space-4);
+}
+
+.resume-summary .feedback-request {
+    width: 100%;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.resume-list .empty-state {
+    grid-column: 1 / -1;
+}
+
+.browse-accent {
+    display: none;
+    margin-inline-start: auto;
+    pointer-events: none;
+}
+
+.account-page .card {
+    padding: var(--space-4);
+}
+
+.account-summary {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.submission-confirmation {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: 0;
+}
+
+#submission-confetti {
+    position: fixed;
+    z-index: 1;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+#submission-confetti span {
+    position: absolute;
+    opacity: 0;
+}
+
+@media (min-width: 40rem) {
+    .resume-list-page .filter-form {
+        grid-template-columns: auto minmax(8rem, 24rem) auto auto;
+        justify-content: start;
+    }
+
+    .filter-form label, .filter-form a {
+        grid-column: auto;
+    }
+
+    .browse-accent {
+        display: block;
+        flex: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .browse-page {
+        animation: browse-enter 220ms ease-out;
+    }
+}
+
+@keyframes browse-enter {
+    from { opacity: 0; transform: translateY(8px); }
 }
 
 .review-grid {
@@ -363,18 +457,13 @@ button:disabled {
     .editor > button {
         justify-self: stretch;
     }
+
+    .submit-page .upload-mode > button {
+        justify-self: start;
+    }
 }
 
 @media (min-width: 54rem) {
-    .filter-form {
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: center;
-    }
-
-    .filter-form label {
-        grid-column: 1 / -1;
-    }
-
     .review-grid {
         grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     }
