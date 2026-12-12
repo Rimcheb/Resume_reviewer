@@ -3,14 +3,14 @@ import unittest
 from pathlib import Path
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database
 
 class StorageTests(unittest.TestCase):
     def test_explicit_initialization_preserves_existing_rows_and_constraints(self):
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'db.sqlite'
-            app=create_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
+            app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
             try:
                 self.assertFalse(path.exists())
                 runner=app.test_cli_runner()

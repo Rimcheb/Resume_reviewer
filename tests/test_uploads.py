@@ -7,7 +7,7 @@ from pathlib import Path
 from docx import Document
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 
 
@@ -45,7 +45,7 @@ class UploadTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test',
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test',
             'DATABASE': str(Path(self.temp.name) / 'test.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():

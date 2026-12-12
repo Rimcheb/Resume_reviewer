@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 from backend.sqlite_upgrade import upgrade_db
 
@@ -14,7 +14,7 @@ class RepBreakdownTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'db.sqlite'
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(self.path), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
