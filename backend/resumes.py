@@ -20,6 +20,7 @@ bp = Blueprint("resumes", __name__)
 
 RESUME_LIMIT = 20000
 FEEDBACK_LIMIT = 1000
+FREE_POSTS = 1
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
 
@@ -82,7 +83,7 @@ def resumes_allowed(user_id):
     ponytail: extra reviews only bank more posts; priority matching for them can come later.
     """
     balance = database.review_balance(user_id)
-    return max(0, balance["given"] + 1 - balance["posted"])
+    return max(0, balance["given"] + FREE_POSTS - balance["posted"])
 
 
 NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
@@ -125,8 +126,10 @@ def create():
         return submission_form(content, target_field, feedback_request, error), 400
     resume = database.create_resume(
         g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request),
-        share_token=chosen_share_token(),
+        share_token=chosen_share_token(), free_posts=FREE_POSTS,
     )
+    if resume is None:
+        return render_template("error.html", message=NEED_REVIEW), 403
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
 

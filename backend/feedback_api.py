@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 from backend import database, sqlite_storage
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_viewer
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
+from backend.resumes import FREE_POSTS, MAX_PAGE, PAGE_SIZE, redact, submission_error
 from backend.review_rules import (
     comment_error, peer_review_parts, resume_lines, review_sections, review_seconds, review_wait_error,
 )
@@ -136,9 +136,10 @@ def create_app(config=None):
     def resumes():
         if request.method == "POST":
             content, field, feedback, privacy = resume_fields()
-            if resumes_allowed(g.user["id"]) == 0:
+            record = database.create_resume(g.user["id"], content, field, feedback, free_posts=FREE_POSTS, **privacy)
+            if record is None:
                 abort(403)
-            return jsonify(database.create_resume(g.user["id"], content, field, feedback, **privacy)), 201
+            return jsonify(record), 201
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))

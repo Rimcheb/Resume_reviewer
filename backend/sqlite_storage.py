@@ -175,16 +175,26 @@ def resume_data(resume, has_peer_feedback=False):
     }
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None):
-    """Save one resume and roll back if any database operation fails."""
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, free_posts=None):
+    """Consume an available post and insert the resume in the same transaction."""
     db = get_db()
-    resume = Resume(user_id=user_id, content=content, target_field=target_field,
-                    feedback_request=feedback_request, share_token=share_token)
+    # Deleting a resume never returns a post to the allowance.
+    spend_post = update(User).where(User.id == user_id).values(resumes_posted=User.resumes_posted + 1)
+    if free_posts is not None:
+        spend_post = spend_post.where(User.resumes_posted < free_posts + review_credit_count(user_id))
     try:
+        if free_posts is not None and db.get_bind().dialect.name == "sqlite":
+            # End the route's read transaction before making the conditional update the first write.
+            # Two SQLite read transactions cannot both upgrade their locks to write.
+            db.rollback()
+        result = db.execute(spend_post.execution_options(synchronize_session=False))
+        if free_posts is not None and result.rowcount == 0:
+            db.rollback()
+            return None
+        resume = Resume(user_id=user_id, content=content, target_field=target_field,
+                        feedback_request=feedback_request, share_token=share_token)
         db.add(resume)
         db.flush()
-        # Only ever goes up, so deleting a resume never frees a post.
-        db.execute(update(User).where(User.id == user_id).values(resumes_posted=User.resumes_posted + 1))
         result = resume_data(resume)
         db.commit()
     except Exception:
@@ -545,11 +555,15 @@ def percent(part, whole):
     return round(100 * (part or 0) / whole) if whole else None
 
 
+def review_credit_count(user_id):
+    """A SQL expression counting one member's earned review credits."""
+    return select(func.count(ReviewCredit.id)).where(ReviewCredit.reviewer_id == user_id).scalar_subquery()
+
+
 def review_balance(user_id):
-    """Count resumes this member reviewed for others (once each) and resumes they posted."""
-    db = get_db()
-    given = db.scalar(select(func.count(ReviewCredit.id)).where(ReviewCredit.reviewer_id == user_id))
-    posted = db.scalar(select(User.resumes_posted).where(User.id == user_id))
+    """Read earned and spent posts from the same database snapshot."""
+    posted_count = select(User.resumes_posted).where(User.id == user_id).scalar_subquery()
+    given, posted = get_db().execute(select(review_credit_count(user_id), posted_count)).one()
     return {"given": given, "posted": posted}
 
 
