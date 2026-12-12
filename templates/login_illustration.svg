@@ -1,0 +1,82 @@
+<svg class="login-art" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="22 80 325 274">
+  <title>Orbiting papers with a comment bubble and sparkles</title>
+<g data-layer="halo">
+  <ellipse cx="187" cy="218" rx="129" ry="124" fill="#e8f1ff"/>
+  <ellipse cx="189" cy="217" rx="113" ry="110" fill="#e0edff"/>
+  <ellipse cx="189" cy="217" rx="94" ry="94" fill="#dcefff"/>
+</g>
+<g data-layer="orbits" fill="none">
+  <ellipse cx="183" cy="219" rx="156" ry="63" transform="rotate(-25 183 219)" stroke="#84b8fa" stroke-width="1.8"/>
+  <ellipse cx="181" cy="221" rx="147" ry="98" transform="rotate(27.5 181 221)" stroke="#9b9aef" stroke-dasharray="3 5"/>
+</g>
+<g data-layer="pixels">
+<rect x="30.0" y="135.0" width="4.0" height="4.0" rx=".7" fill="#73cecb"/>
+<rect x="39.0" y="125.7" width="4.0" height="4.0" rx=".7" fill="#79b8fb"/>
+<rect x="39.0" y="141.7" width="3.0" height="3.0" rx=".7" fill="#73cecb"/>
+<rect x="46.0" y="116.4" width="4.0" height="4.0" rx=".7" fill="#73cecb"/>
+<rect x="46.0" y="132.4" width="3.0" height="3.0" rx=".7" fill="#79b8fb"/>
+<rect x="46.0" y="148.4" width="2.0" height="2.0" rx=".7" fill="#73cecb"/>
+<rect x="55.0" y="123.1" width="3.0" height="3.0" rx=".7" fill="#73cecb"/>
+<rect x="54.0" y="131.1" width="4.0" height="4.0" rx=".7" fill="#c4baff"/>
+<rect x="55.0" y="139.1" width="2.0" height="2.0" rx=".7" fill="#79b8fb"/>
+<rect x="62.0" y="113.8" width="3.0" height="3.0" rx=".7" fill="#79b8fb"/>
+<rect x="62.0" y="129.8" width="2.0" height="2.0" rx=".7" fill="#73cecb"/>
+<rect x="62.0" y="145.8" width="4.0" height="4.0" rx=".7" fill="#79b8fb"/>
+<rect x="71.0" y="120.5" width="2.0" height="2.0" rx=".7" fill="#79b8fb"/>
+<rect x="70.0" y="128.5" width="3.0" height="3.0" rx=".7" fill="#b0d3ff"/>
+<rect x="79.0" y="135.2" width="2.0" height="2.0" rx=".7" fill="#b0d3ff"/>
+<rect x="268.0" y="302.0" width="4.0" height="4.0" rx=".7" fill="#73cecb"/>
+<rect x="277.0" y="292.7" width="4.0" height="4.0" rx=".7" fill="#79b8fb"/>
+<rect x="277.0" y="308.7" width="3.0" height="3.0" rx=".7" fill="#73cecb"/>
+<rect x="284.0" y="283.4" width="4.0" height="4.0" rx=".7" fill="#73cecb"/>
+<rect x="284.0" y="299.4" width="3.0" height="3.0" rx=".7" fill="#79b8fb"/>
+<rect x="284.0" y="315.4" width="2.0" height="2.0" rx=".7" fill="#73cecb"/>
+<rect x="293.0" y="290.1" width="3.0" height="3.0" rx=".7" fill="#73cecb"/>
+<rect x="292.0" y="298.1" width="4.0" height="4.0" rx=".7" fill="#c4baff"/>
+<rect x="293.0" y="306.1" width="2.0" height="2.0" rx=".7" fill="#79b8fb"/>
+<rect x="300.0" y="280.8" width="3.0" height="3.0" rx=".7" fill="#79b8fb"/>
+<rect x="300.0" y="296.8" width="2.0" height="2.0" rx=".7" fill="#73cecb"/>
+<rect x="300.0" y="312.8" width="4.0" height="4.0" rx=".7" fill="#79b8fb"/>
+<rect x="309.0" y="287.5" width="2.0" height="2.0" rx=".7" fill="#79b8fb"/>
+<rect x="308.0" y="295.5" width="3.0" height="3.0" rx=".7" fill="#b0d3ff"/>
+<rect x="317.0" y="302.2" width="2.0" height="2.0" rx=".7" fill="#b0d3ff"/>
+</g>
+<g transform="translate(89 159) rotate(16 65 82)">
+  <g data-layer="paper-back"><rect x="4" y="5" width="128" height="167" rx="15" fill="#bbcfea"/>
+<rect x="1" y="1" width="128" height="164" rx="14" fill="#e7f2ff" stroke="#afccf1"/>
+<rect x="15" y="26" width="55" height="5" rx="2.5" fill="#91bdf4"/>
+<rect x="15" y="42" width="83" height="3" rx="1.5" fill="#bdd4f2"/>
+<rect x="15" y="104" width="85" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="115" width="95" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="126" width="72" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="143" width="58" height="3" rx="1.5" fill="#c7d9ef"/></g>
+</g>
+<g transform="translate(158 114) rotate(-16 65 82)">
+  <g data-layer="paper-front"><rect x="4" y="5" width="128" height="167" rx="15" fill="#cedff5"/>
+<rect x="1" y="1" width="128" height="164" rx="14" fill="#fff" stroke="#afccf1"/>
+<rect x="15" y="17" width="30" height="30" rx="7" fill="#edf5ff"/>
+<path d="M25 25h7l4 4v10H25z M32 25v4h4m-8 4h5m-5 3h4" fill="none" stroke="#0867ce" stroke-width="1.3" stroke-linejoin="round"/>
+<rect x="15" y="61" width="78" height="6" rx="3.0" fill="#0867ce"/>
+<rect x="15" y="75" width="54" height="3" rx="1.5" fill="#b4ccec"/>
+<path d="M15 91h98" stroke="#dce6f1"/>
+<rect x="15" y="104" width="85" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="115" width="95" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="126" width="72" height="3" rx="1.5" fill="#c7d9ef"/>
+<rect x="15" y="143" width="58" height="3" rx="1.5" fill="#c7d9ef"/></g>
+</g>
+<g transform="translate(241 181)">
+  <g data-layer="comment-bubble"><rect x="2" y="4" width="81" height="46" rx="13" fill="#a4c6f5"/>
+<path d="M13 0h55a13 13 0 0 1 13 13v20a13 13 0 0 1-13 13H27l-15 9v-9A13 13 0 0 1 0 33V13A13 13 0 0 1 13 0Z" fill="#0867ce"/>
+<circle cx="26" cy="22" r="2.6" fill="white"/><circle cx="39" cy="22" r="2.6" fill="white"/><circle cx="52" cy="22" r="2.6" fill="white"/></g>
+</g>
+<g data-layer="sparkles">
+<polygon points="229.0,93.0 233.4,107.6 248.0,112.0 233.4,116.4 229.0,131.0 224.6,116.4 210.0,112.0 224.6,107.6" fill="#8b76e6"/>
+<polygon points="71.0,211.0 74.7,223.3 87.0,227.0 74.7,230.7 71.0,243.0 67.3,230.7 55.0,227.0 67.3,223.3" fill="#0867ce"/>
+<polygon points="304.0,257.0 307.0,267.0 317.0,270.0 307.0,273.0 304.0,283.0 301.0,273.0 291.0,270.0 301.0,267.0" fill="#29a899"/>
+<polygon points="305.0,129.0 307.3,136.7 315.0,139.0 307.3,141.3 305.0,149.0 302.7,141.3 295.0,139.0 302.7,136.7" fill="#0867ce"/>
+<polygon points="101.0,304.0 102.8,310.2 109.0,312.0 102.8,313.8 101.0,320.0 99.2,313.8 93.0,312.0 99.2,310.2" fill="#8b76e6"/>
+<polygon points="121.0,107.0 122.6,112.4 128.0,114.0 122.6,115.6 121.0,121.0 119.4,115.6 114.0,114.0 119.4,112.4" fill="#29a899"/>
+<circle cx="50" cy="269" r="4" fill="#9a96ee"/><circle cx="282" cy="319" r="6" fill="#1383e4"/>
+<circle cx="274" cy="131" r="4" fill="#69c8c0"/><circle cx="103" cy="101" r="3" fill="#7baaf0"/>
+</g>
+</svg>

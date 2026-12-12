@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Your account | Resume Reviewer{% endblock %}
-{% block page_class %} narrow-page{% endblock %}
+{% block page_class %} narrow-page account-page{% endblock %}
 {% block content %}
 <header class="page-heading"><div><h1>Your account</h1><p>Manage the name shown beside your feedback.</p></div></header>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
@@ -11,17 +11,19 @@
     <p class="note">Visible beside your comments and on your reviewer profile. Avoid private contact information.</p>
     <button type="submit">Save display name</button>
 </form>
-<p class="after-card">You are logged in as {{ g.user["email"] }}.</p>
-<p>You have reviewed {{ balance.given }} resume{{ "" if balance.given == 1 else "s" }} and posted
-    {{ balance.posted }}. Your first resume is free; after that, each resume you review lets you
-    post one more.</p>
-{% set left = [balance.given + 1 - balance.posted, 0]|max %}
-{% if left %}
-<p>You can post {{ left }} more resume{{ "" if left == 1 else "s" }}.
-    <a class="action" href="{{ url_for('resumes.new') }}">Submit a resume</a></p>
-{% else %}
-<p><a class="action" href="{{ url_for('resumes.feed') }}">Review a resume</a> to post another one.</p>
-{% endif %}
+<div class="account-summary after-card">
+    <p>You are logged in as {{ g.user["email"] }}.</p>
+    <p>You have reviewed {{ balance.given }} resume{{ "" if balance.given == 1 else "s" }} and posted
+        {{ balance.posted }}. Your first resume is free; after that, each resume you review lets you
+        post one more.</p>
+    {% set left = [balance.given + 1 - balance.posted, 0]|max %}
+    {% if left %}
+    <p>You can post {{ left }} more resume{{ "" if left == 1 else "s" }}.
+        <a class="action" href="{{ url_for('resumes.new') }}">Submit a resume</a></p>
+    {% else %}
+    <p><a class="action" href="{{ url_for('resumes.feed') }}">Review a resume</a> to post another one.</p>
+    {% endif %}
+</div>
 <form class="card editor after-card" method="post" action="{{ url_for('auth.review_fields') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% include "field_checkboxes.html" %}

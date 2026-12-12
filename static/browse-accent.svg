@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 70">
+  <title>Decorative pixel and sparkle accent</title>
+
+<g data-layer="pixels"><rect x="4.0" y="47.8" width="3.4" height="3.4" rx=".7" fill="#73cecb"/>
+<rect x="11.7" y="39.8" width="3.4" height="3.4" rx=".7" fill="#79b8fb"/>
+<rect x="11.7" y="53.5" width="2.6" height="2.6" rx=".7" fill="#73cecb"/>
+<rect x="17.8" y="31.8" width="3.4" height="3.4" rx=".7" fill="#73cecb"/>
+<rect x="17.8" y="45.5" width="2.6" height="2.6" rx=".7" fill="#79b8fb"/>
+<rect x="17.8" y="59.3" width="1.7" height="1.7" rx=".7" fill="#73cecb"/>
+<rect x="25.5" y="37.5" width="2.6" height="2.6" rx=".7" fill="#73cecb"/>
+<rect x="24.6" y="44.4" width="3.4" height="3.4" rx=".7" fill="#c4baff"/>
+<rect x="25.5" y="51.3" width="1.7" height="1.7" rx=".7" fill="#79b8fb"/>
+<rect x="31.5" y="29.5" width="2.6" height="2.6" rx=".7" fill="#79b8fb"/>
+<rect x="31.5" y="43.3" width="1.7" height="1.7" rx=".7" fill="#73cecb"/>
+<rect x="31.5" y="57.0" width="3.4" height="3.4" rx=".7" fill="#79b8fb"/>
+<rect x="39.3" y="35.3" width="1.7" height="1.7" rx=".7" fill="#79b8fb"/>
+<rect x="38.4" y="42.2" width="2.6" height="2.6" rx=".7" fill="#b0d3ff"/>
+<rect x="46.1" y="47.9" width="1.7" height="1.7" rx=".7" fill="#b0d3ff"/></g>
+<g data-layer="orbit"><ellipse cx="91" cy="35" rx="34" ry="11" transform="rotate(-26 91 35)" fill="none" stroke="#a7c6f6"/></g>
+<g data-layer="sparkles"><polygon points="92.0,24.0 94.5,32.5 103.0,35.0 94.5,37.5 92.0,46.0 89.5,37.5 81.0,35.0 89.5,32.5" fill="#8b76e6"/><polygon points="110.0,12.0 111.2,15.8 115.0,17.0 111.2,18.1 110.0,22.0 108.8,18.1 105.0,17.0 108.8,15.8" fill="#29a899"/></g>
+</svg>
