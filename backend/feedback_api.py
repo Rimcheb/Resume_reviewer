@@ -14,7 +14,8 @@ from backend.permissions import require_owner, require_peer_feedback_owner, requ
 from backend.review_credits import FREE_POSTS
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error
 from backend.review_rules import (
-    comment_error, peer_review_parts, resume_lines, review_sections, review_timing, review_wait_error,
+    comment_error, is_valid_structured_review, peer_review_parts, resume_lines,
+    review_timing, review_wait_error,
 )
 
 
@@ -208,7 +209,7 @@ def create_app(config=None):
         started = spent = None
         if resume["user_id"] != g.user["id"]:
             started, spent = review_timing(resume_id, g.user["id"])
-            if number is None or review_sections(content) is None or review_wait_error(spent):
+            if number is None or not is_valid_structured_review(content) or review_wait_error(spent):
                 abort(400)
         comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
                                           review_started_at=started)
@@ -230,7 +231,7 @@ def create_app(config=None):
         content, = json_fields("content")
         if comment_error(content):
             abort(400)
-        if peer_review_parts(resume, record) is not None and review_sections(content) is None:
+        if peer_review_parts(resume, record) is not None and not is_valid_structured_review(content):
             abort(400)
         return {"changed": database.update_comment(comment_id, content)}
 
