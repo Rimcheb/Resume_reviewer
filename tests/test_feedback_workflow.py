@@ -7,18 +7,19 @@ import re
 import sqlite3
 import tempfile
 from threading import Thread
+from time import time
 import unittest
-from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 from werkzeug.serving import make_server
 
 from backend.app import create_app
 from backend.feedback_api import create_app as create_feedback_app
+from backend.models import ReviewStart
 
 
 class FeedbackWorkflowTests(unittest.TestCase):
@@ -51,10 +52,6 @@ class FeedbackWorkflowTests(unittest.TestCase):
             "SESSION_COOKIE_SECURE": False,
         })
         self.addCleanup(self.web.extensions["database_engine"].dispose)
-        self.clock = Mock()
-        self.clock.time.return_value = 1_800_000_000
-        self.enterContext(patch("backend.comments.time", self.clock))
-        self.enterContext(patch("backend.resumes.time", self.clock))
 
     def submit(self, client, source, action, **fields):
         page = client.get(source)
@@ -102,13 +99,20 @@ class FeedbackWorkflowTests(unittest.TestCase):
             "line": "1", "clarity": "Explain who used the calendar.", "formatting": "Use one page.",
             "role_fit": "Mention scheduling tradeoffs.", "top_changes": "Lead with the result.",
         }
-        self.clock.time.return_value += 299
         early = self.submit(peer, path, path + "/comments", **answers)
         self.assertEqual(early.status_code, 400)
         self.assertIn(answers["clarity"], early.text)
         self.assertIn("No comments yet.", owner.get(path).text)
 
-        self.clock.time.return_value += 1
+        # Age the timer created by the detail page so both services see an eligible review.
+        resume_id = int(path.rsplit("/", 1)[1])
+        with peer.session_transaction() as session:
+            reviewer_id = session["user_id"]
+        with self.web.extensions["database_engine"].begin() as connection:
+            timer = update(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == reviewer_id,
+            ).values(started_at=int(time()) - 6 * 60)
+            self.assertEqual(connection.execute(timer).rowcount, 1)
         posted = self.submit(peer, path, path + "/comments", **answers)
         self.assertEqual(posted.status_code, 303)
         comment_anchor = urlsplit(posted.location).fragment
