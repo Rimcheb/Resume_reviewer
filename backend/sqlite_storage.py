@@ -273,9 +273,11 @@ def comment_data(comment):
 
 
 def lock_postgres_review_resume(db, resume_id):
-    """Serialize review writes that can race with deletion of one Postgres resume."""
-    if db.get_bind().dialect.name == "postgresql":
-        db.scalar(select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True))
+    """Lock the parent on Postgres and detect a concurrent deletion."""
+    if db.get_bind().dialect.name != "postgresql":
+        return True
+    query = select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True)
+    return db.scalar(query) is not None
 
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
@@ -285,7 +287,9 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
                       review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
-        lock_postgres_review_resume(db, resume_id)
+        if not lock_postgres_review_resume(db, resume_id):
+            db.rollback()
+            return None
         if review_seconds is not None:
             if db.get_bind().dialect.name == "sqlite":
                 db.rollback()  # Begin with the timer write instead of upgrading a read lock.
