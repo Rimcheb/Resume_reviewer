@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
-from sqlalchemy import case, create_engine, event, inspect, select, func, delete, update
+from sqlalchemy import case, create_engine, event, inspect, select, func, delete, update, literal
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.engine import URL, make_url
@@ -273,7 +273,7 @@ def comment_data(comment):
 
 
 def lock_postgres_review_resume(db, resume_id):
-    """Serialize changes to the credits attached to one Postgres resume."""
+    """Serialize review writes that can race with deletion of one Postgres resume."""
     if db.get_bind().dialect.name == "postgresql":
         db.scalar(select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True))
 
@@ -365,14 +365,17 @@ def update_resume(resume_id, content, target_field, feedback_request, share_toke
 def start_review(resume_id, reviewer_id, now):
     """Record the first time this reviewer opened the resume and return that time."""
     db = get_db()
-    statement = insert(ReviewStart).values(
-        resume_id=resume_id, reviewer_id=reviewer_id, started_at=now
+    # A resume removed after the detail page read leaves nothing to insert.
+    start = select(Resume.id, literal(reviewer_id), literal(now)).where(Resume.id == resume_id)
+    statement = insert(ReviewStart).from_select(
+        ["resume_id", "reviewer_id", "started_at"], start
     ).on_conflict_do_update(
         index_elements=["resume_id", "reviewer_id"], set_={"started_at": ReviewStart.started_at},
     ).returning(ReviewStart.started_at)
     try:
         if db.get_bind().dialect.name == "sqlite":
             db.rollback()  # Begin with the timer write instead of upgrading a read lock.
+        lock_postgres_review_resume(db, resume_id)
         started_at = db.scalar(statement)
         db.commit()
     except SQLAlchemyError:

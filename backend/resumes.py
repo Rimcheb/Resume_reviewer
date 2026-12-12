@@ -147,6 +147,8 @@ def detail(resume_id):
             started = database.get_review_start(resume_id, g.user["id"])
         else:
             started = review_started(resume_id)
+            if started is None:
+                abort(404)
         elapsed = 0 if started is None else int(time.time()) - started
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
