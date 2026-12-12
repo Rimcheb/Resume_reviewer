@@ -7,7 +7,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from backend import database
 from backend.auth import login_required
-from backend.permissions import require_owner, require_viewer
+from backend.permissions import can_view, require_owner, require_viewer
 from backend.review_rules import (
     COMMENT_LIMIT, MIN_REVIEW_SECONDS, SECTION_LIMIT, SECTIONS, comment_error,
     peer_review_parts, resume_lines, review_content, review_timing, review_wait_error,
@@ -131,6 +131,14 @@ def edit(comment_id):
                            section_limit=SECTION_LIMIT, values=values), status
 
 
+def discussion_url(resume_id, *, anchor=None):
+    """Return to Browse if this commenter has lost access to the discussion."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is not None and can_view(resume):
+        return url_for("resumes.detail", resume_id=resume_id, _anchor=anchor)
+    return url_for("resumes.feed")
+
+
 @bp.get("/comments/<int:comment_id>/delete")
 @login_required
 def confirm_delete(comment_id):
@@ -144,8 +152,7 @@ def confirm_delete(comment_id):
         label="Delete comment",
         message="This will permanently delete your comment.",
         delete_url=url_for("comments.delete", comment_id=comment_id),
-        cancel_url=url_for("resumes.detail", resume_id=comment["resume_id"],
-                           _anchor=f"comment-{comment_id}"),
+        cancel_url=discussion_url(comment["resume_id"], anchor=f"comment-{comment_id}"),
     )
 
 
@@ -157,7 +164,8 @@ def delete(comment_id):
     if comment is None:
         abort(404)
     require_owner(comment["author_id"])
+    return_url = discussion_url(comment["resume_id"])
     if not database.delete_comment(comment_id):
         abort(404)
     flash("Comment deleted.")
-    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"]), code=303)
+    return redirect(return_url, code=303)
