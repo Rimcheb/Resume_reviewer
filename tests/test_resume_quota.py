@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
+from app_fixtures import create_test_app
 from backend import database, resumes
-from backend.app import create_app
 from backend.feedback_api import create_app as create_feedback_app
 
 
@@ -27,7 +27,7 @@ class ResumeQuotaTests(unittest.TestCase):
             "SESSION_COOKIE_SECURE": False,
             "WTF_CSRF_ENABLED": False,
         }
-        self.app = create_app(self.config)
+        self.app = create_test_app(self.config)
         self.addCleanup(self.app.extensions["database_engine"].dispose)
         result = self.app.test_cli_runner().invoke(args=["init-db"])
         self.assertEqual(result.exit_code, 0, result.output)
