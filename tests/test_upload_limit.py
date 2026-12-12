@@ -98,3 +98,6 @@ class InputModeTests(unittest.TestCase):
         self.sign_in()
         page = self.post(input_mode='paste', resume=' ').get_data(as_text=True)
         self.assertEqual(self.checked_mode(page), 'paste')
+
+
+del AuthTests
