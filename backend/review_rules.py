@@ -33,10 +33,10 @@ def resume_lines(resume):
     return resume["content"].splitlines() or [""]
 
 
-def review_seconds(resume_id, reviewer_id):
-    """Return elapsed review time, or None when the reviewer never opened the resume."""
+def review_timing(resume_id, reviewer_id):
+    """Return the stored start and elapsed seconds so posting can consume that exact timer."""
     started = database.get_review_start(resume_id, reviewer_id)
-    return None if started is None else int(time.time()) - started
+    return started, None if started is None else int(time.time()) - started
 
 
 def review_wait_error(spent):

@@ -1,14 +1,16 @@
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest import mock
 
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
 from backend.app import create_app
-from backend import database, sqlite_storage
+from backend import comments, database, sqlite_storage
 
 ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
 
@@ -50,14 +52,47 @@ class ReviewTimerTests(unittest.TestCase):
         self.assertIn('disabled>Post comment', page)
         self.assertEqual(self.comments(), [])
 
+    def test_two_submissions_can_consume_the_same_timer_only_once(self):
+        self.open_minutes_ago(6)
+        checked_timer = Barrier(2, timeout=15)
+        original_timing = comments.review_timing
+
+        def wait_after_read(resume_id, reviewer_id):
+            timing = original_timing(resume_id, reviewer_id)
+            checked_timer.wait()
+            return timing
+
+        def submit(_):
+            client = self.app.test_client()
+            with client.session_transaction() as session:
+                session["user_id"] = self.peer
+            return client.post(f"/resumes/{self.resume}/comments", data={**ANSWERS, "line": "1"}).status_code
+
+        with mock.patch.object(comments, "review_timing", side_effect=wait_after_read):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                statuses = list(executor.map(submit, range(2)))
+        self.assertEqual(sorted(statuses), [303, 400])
+        self.assertEqual(len(self.comments()), 1)
+        with self.app.app_context():
+            self.assertEqual(database.review_balance(self.peer)["given"], 1)
+            self.assertIsNone(database.get_review_start(self.resume, self.peer))
+
+    def test_stale_submission_leaves_the_replacement_timer(self):
+        self.open_minutes_ago(6)
+        with self.app.app_context():
+            started = database.get_review_start(self.resume, self.peer)
+        self.open_minutes_ago(1)
+        with self.app.app_context():
+            fresh_start = database.get_review_start(self.resume, self.peer)
+            self.assertIsNone(database.create_comment(self.resume, self.peer, "Old review", review_seconds=360,
+                                                      review_started_at=started))
+            self.assertEqual(database.get_review_start(self.resume, self.peer), fresh_start)
+            self.assertEqual(database.list_comments(self.resume), [])
+
     def test_failed_save_leaves_the_timer_so_a_retry_posts_once(self):
         self.open_minutes_ago(6)
-        real_delete = sqlite_storage.delete
-        def failing_delete(table):
-            if table is sqlite_storage.ReviewStart:
-                raise OperationalError('clear timer', {}, Exception())
-            return real_delete(table)
-        with mock.patch.object(sqlite_storage, 'delete', side_effect=failing_delete):
+        error = OperationalError("award credit", {}, Exception())
+        with mock.patch.object(sqlite_storage, "insert", side_effect=error):
             with self.assertRaises(OperationalError):
                 self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         self.assertEqual(self.comments(), [])              # rolled back together

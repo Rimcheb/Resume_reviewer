@@ -270,21 +270,28 @@ def comment_data(comment):
     }
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
-    """Save a comment atomically; foreign keys require an existing resume and author."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                   review_started_at=None):
+    """Consume the checked timer, save the comment, and award credit atomically."""
     db = get_db()
     comment = Comment(resume_id=resume_id, author_id=author_id, content=content,
                       review_seconds=review_seconds, line_number=line_number, line_text=line_text)
     try:
+        if review_seconds is not None:
+            if db.get_bind().dialect.name == "sqlite":
+                db.rollback()  # Begin with the timer write instead of upgrading a read lock.
+            timer = delete(ReviewStart).where(
+                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id,
+                ReviewStart.started_at == review_started_at,
+            ).returning(ReviewStart.id)
+            if db.scalar(timer) is None:
+                db.rollback()
+                return None
         db.add(comment)
         db.flush()
         if db.get(Resume, resume_id).user_id != author_id:  # reviewing someone else earns one credit per resume
             db.execute(insert(ReviewCredit).values(reviewer_id=author_id, resume_id=resume_id)
                        .on_conflict_do_nothing(index_elements=["reviewer_id", "resume_id"]))
-        if review_seconds is not None:  # same transaction, so a retry cannot post the review twice
-            db.execute(delete(ReviewStart).where(
-                ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id
-            ))
         result = comment_data(comment)
         db.commit()
     except Exception:
@@ -351,14 +358,18 @@ def start_review(resume_id, reviewer_id, now):
     db = get_db()
     statement = insert(ReviewStart).values(
         resume_id=resume_id, reviewer_id=reviewer_id, started_at=now
-    ).on_conflict_do_nothing(index_elements=["resume_id", "reviewer_id"])
+    ).on_conflict_do_update(
+        index_elements=["resume_id", "reviewer_id"], set_={"started_at": ReviewStart.started_at},
+    ).returning(ReviewStart.started_at)
     try:
-        db.execute(statement)
+        if db.get_bind().dialect.name == "sqlite":
+            db.rollback()  # Begin with the timer write instead of upgrading a read lock.
+        started_at = db.scalar(statement)
         db.commit()
     except SQLAlchemyError:
         db.rollback()
         raise
-    return get_review_start(resume_id, reviewer_id)
+    return started_at
 
 
 def get_review_start(resume_id, reviewer_id):

@@ -14,7 +14,7 @@ from backend.permissions import require_owner, require_viewer
 from backend.review_credits import FREE_POSTS
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error
 from backend.review_rules import (
-    comment_error, peer_review_parts, resume_lines, review_sections, review_seconds, review_wait_error,
+    comment_error, peer_review_parts, resume_lines, review_sections, review_timing, review_wait_error,
 )
 
 
@@ -197,12 +197,16 @@ def create_app(config=None):
             content, = json_fields("content")
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        spent = None
+        started = spent = None
         if resume["user_id"] != g.user["id"]:
-            spent = review_seconds(resume_id, g.user["id"])
+            started, spent = review_timing(resume_id, g.user["id"])
             if number is None or review_sections(content) is None or review_wait_error(spent):
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
+                                          review_started_at=started)
+        if comment is None:
+            abort(409)
+        return jsonify(comment), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
