@@ -2,7 +2,7 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, BrokenBarrierError
+from threading import Barrier, BrokenBarrierError, Event
 import unittest
 from uuid import uuid4
 
@@ -79,4 +79,46 @@ class PostgresReviewCreditTests(unittest.TestCase):
     def test_owner_removing_resume_keeps_earned_credit(self):
         with self.app.app_context():
             self.assertTrue(database.delete_resume(self.resume))
+            self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
+
+    def test_timer_start_waits_until_resume_deletion_finishes(self):
+        timers_cleared = Event()
+        start_attempted = Event()
+        finish_deletion = Event()
+
+        def pause_after_timer_cleanup(connection, cursor, statement, parameters, context, executemany):
+            if statement.startswith("DELETE FROM review_starts"):
+                timers_cleared.set()
+                if not finish_deletion.wait(20):
+                    raise TimeoutError("The test did not let résumé deletion finish.")
+
+        def delete_resume():
+            with self.app.app_context():
+                return database.delete_resume(self.resume)
+
+        def start_review():
+            with self.app.app_context():
+                start_attempted.set()
+                return database.start_review(self.resume, self.reviewer, 123456)
+
+        event.listen(self.engine, "after_cursor_execute", pause_after_timer_cleanup)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                deletion = workers.submit(delete_resume)
+                try:
+                    self.assertTrue(timers_cleared.wait(15))
+                    start = workers.submit(start_review)
+                    self.assertTrue(start_attempted.wait(15))
+                    with self.assertRaises(TimeoutError):
+                        start.result(timeout=2)
+                finally:
+                    finish_deletion.set()
+                self.assertTrue(deletion.result(timeout=15))
+                self.assertIsNone(start.result(timeout=15))
+        finally:
+            event.remove(self.engine, "after_cursor_execute", pause_after_timer_cleanup)
+
+        with self.app.app_context():
+            self.assertIsNone(database.get_resume_by_id(self.resume))
+            self.assertIsNone(database.get_review_start(self.resume, self.reviewer))
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)

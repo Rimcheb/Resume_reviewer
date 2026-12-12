@@ -150,7 +150,10 @@ def detail(resume_id):
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
-        elapsed = int(time.time()) - review_started(resume_id)
+        started = review_started(resume_id)
+        if started is None:
+            abort(404)
+        elapsed = int(time.time()) - started
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
