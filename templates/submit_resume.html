@@ -57,7 +57,7 @@
            aria-describedby="resume-file-note file-too-big" data-max-bytes="{{ max_upload_bytes }}">
     <p id="file-too-big" class="message-error" role="alert" hidden>{{ too_big }}</p>
     <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
-    <button type="submit" aria-describedby="resume-file-note" formnovalidate
+    <button class="secondary-action" type="submit" aria-describedby="resume-file-note" formnovalidate
             formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
     <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
         Check and edit the text before saving. Only the text is saved.</p>

@@ -5,7 +5,7 @@ import secrets
 import time
 from urllib.parse import urlsplit, parse_qs
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, make_response, redirect, render_template, request, session, url_for
 
 from backend import database
 from backend.auth import login_required
@@ -84,7 +84,7 @@ def chosen_share_token(current=None):
 
 
 def resumes_allowed(user_id):
-    """How many more resumes this member may post: 1 free, then 1 per review given.
+    """How many more resumes this member may post: the first right away, then 1 per review given.
 
     Survey: most people would give one review per review received, and about 50
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
@@ -136,6 +136,7 @@ def create():
         g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request),
         share_token=chosen_share_token(),
     )
+    session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
 
@@ -161,11 +162,21 @@ def detail(resume_id):
         parts = review_sections(comment["content"])
         if parts is not None and comment["author_id"] != resume["user_id"]:
             reviews.append({"comment": comment, "parts": parts})
-    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
-                           ratings=database.list_ratings(resume_id),
-                           comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
-                           line_count=line_count(resume), version=resume_version(resume),
-                           deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
+    just_submitted = g.user["id"] == resume["user_id"] and session.get("submitted_resume_id") == resume_id
+    page = render_template(
+        "view_resume.html", resume=resume, comments=comments, reviews=reviews,
+        just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
+        comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+        line_count=line_count(resume), version=resume_version(resume),
+        deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
+    )
+    if just_submitted:
+        if request.method == "GET":
+            session.pop("submitted_resume_id")
+        response = make_response(page)
+        response.cache_control.no_store = True
+        return response
+    return page
 
 
 @bp.route("/resumes/<int:resume_id>/edit", methods=["GET", "POST"])
