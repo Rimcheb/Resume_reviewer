@@ -1,3 +1,75 @@
 .narrow-page {
     max-width: 30rem;
 }
+
+.login-layout {
+    max-width: 30rem;
+    margin-inline: auto;
+}
+
+.login-art {
+    display: none;
+}
+
+@media (min-width: 48rem) {
+    .login-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 22.5rem) minmax(0, 26rem);
+        align-items: center;
+        justify-content: center;
+        gap: clamp(var(--space-6), 6vw, 5rem);
+        max-width: none;
+    }
+
+    .login-art {
+        display: block;
+        width: 100%;
+        pointer-events: none;
+    }
+}
+
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+    .login-art [data-layer] {
+        transform-box: fill-box;
+        transform-origin: center;
+    }
+
+    .login-art [data-layer="paper-back"] {
+        --paper-start: translate(27px, -23px) rotate(-16deg);
+        animation: paper-fan 540ms ease-out backwards;
+    }
+
+    .login-art [data-layer="paper-front"] {
+        --paper-start: translate(-31px, 18px) rotate(16deg);
+        animation: paper-fan 540ms ease-out backwards;
+    }
+
+    .login-art :is([data-layer="orbits"], [data-layer="pixels"]) {
+        animation: art-fade 650ms ease-out backwards;
+    }
+
+    .login-art [data-layer="comment-bubble"] {
+        animation: art-pop 330ms 500ms ease-out backwards;
+    }
+
+    .login-art [data-layer="sparkles"] > * {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: art-pop 450ms 750ms ease-out backwards;
+    }
+}
+
+@keyframes paper-fan {
+    from { transform: var(--paper-start); }
+    to { transform: none; }
+}
+
+@keyframes art-fade {
+    from { opacity: 0; }
+}
+
+@keyframes art-pop {
+    from { opacity: 0; transform: scale(0.55); }
+    65% { opacity: 1; transform: scale(1.08); }
+    to { transform: none; }
+}
