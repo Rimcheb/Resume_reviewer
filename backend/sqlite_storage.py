@@ -298,6 +298,8 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
         elif not lock_postgres_review_resume(db, resume_id):
             db.rollback()
             return None
+        if parent_id is not None:
+            review_seconds = None  # Direct replies never consume a review timer.
         if review_seconds is not None:
             timer = delete(ReviewStart).where(
                 ReviewStart.resume_id == resume_id, ReviewStart.reviewer_id == author_id,
