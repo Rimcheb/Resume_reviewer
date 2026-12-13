@@ -5,20 +5,21 @@ import secrets
 import time
 from urllib.parse import urlsplit, parse_qs
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, session, url_for
 
 from backend import database
 from backend.auth import login_required
-from backend.comments import DEEP_REVIEW_SECONDS, line_count, resume_version, review_started, timer_context
-from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts
+from backend.comments import DEEP_REVIEW_SECONDS, resume_version, review_started, timer_context
+from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts, resume_lines
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
+from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
 
 bp = Blueprint("resumes", __name__)
 
-RESUME_LIMIT = 20000
+RESUME_LIMIT = TEXT_LIMIT
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
@@ -44,9 +45,9 @@ def redact(text):
     return PHONE.sub("[phone]", EMAIL.sub("[email]", text))
 
 
-def submission_error(content, target_field, feedback_request):
+def submission_error(content, target_field, feedback_request, content_format="plain"):
     """Return the first input problem, or None when the submission is valid."""
-    if not content.strip() or len(content) > RESUME_LIMIT:
+    if content_format == "plain" and (not content.strip() or len(content) > RESUME_LIMIT):
         return f"Enter resume text with 1 to {RESUME_LIMIT:,} characters."
     if target_field not in FIELDS:
         return "Choose a target field from the list."
@@ -75,7 +76,7 @@ def chosen_share_token(current=None):
 
 
 def resumes_allowed(user_id):
-    """How many more resumes this member may post: 1 free, then 1 per review given.
+    """How many more resumes this member may post: the first right away, then 1 per review given.
 
     Survey: most people would give one review per review received, and about 50
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
@@ -89,12 +90,13 @@ NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets 
                "more of your own. Use Browse resumes above to find one.")
 
 
-def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, input_mode=None):
+def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
-        feedback_request=feedback_request, error=error, resume=resume,
+        feedback_request=feedback_request, error=error, resume=resume, content_format=content_format,
         resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
+        html_limit=HTML_LIMIT,
         max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
     )
 
@@ -120,13 +122,19 @@ def create():
     content = request.form.get("resume", "")
     target_field = normalize_field(request.form.get("target_field", "")) or ""
     feedback_request = request.form.get("feedback_request", "")
-    error = submission_error(content, target_field, feedback_request)
+    content_format = request.form.get("content_format", "plain")
+    try:
+        content, content_format = submitted_content(content, content_format)
+    except ValueError as problem:
+        return submission_form(content, target_field, feedback_request, str(problem), content_format=content_format), 400
+    error = submission_error(content, target_field, feedback_request, content_format)
     if error is not None:
-        return submission_form(content, target_field, feedback_request, error), 400
+        return submission_form(content, target_field, feedback_request, error, content_format=content_format), 400
     resume = database.create_resume(
-        g.user["id"], redact(content), redact(target_field.strip()), redact(feedback_request),
-        share_token=chosen_share_token(),
+        g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
+        share_token=chosen_share_token(), content_format=content_format,
     )
+    session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
 
@@ -148,11 +156,21 @@ def detail(resume_id):
         parts = peer_review_parts(resume, comment)
         if parts is not None:
             reviews.append({"comment": comment, "parts": parts})
-    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
-                           ratings=database.list_ratings(resume_id),
-                           comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
-                           line_count=line_count(resume), version=resume_version(resume),
-                           deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
+    just_submitted = g.user["id"] == resume["user_id"] and session.get("submitted_resume_id") == resume_id
+    lines = resume_lines(resume)
+    page = render_template(
+        "view_resume.html", resume=resume, comments=comments, reviews=reviews,
+        just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
+        comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+        resume_lines=lines, line_count=len(lines), version=resume_version(resume),
+        deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
+    )
+    if just_submitted:
+        session.pop("submitted_resume_id")
+        response = make_response(page)
+        response.cache_control.no_store = True
+        return response
+    return page
 
 
 @bp.route("/resumes/<int:resume_id>/edit", methods=["GET", "POST"])
@@ -170,22 +188,27 @@ def edit(resume_id):
         content = request.form.get("resume", "")
         target_field = normalize_field(request.form.get("target_field", "")) or ""
         feedback_request = request.form.get("feedback_request", "")
-        error = submission_error(content, target_field, feedback_request)
+        content_format = request.form.get("content_format", "plain")
+        try:
+            content, content_format = submitted_content(content, content_format)
+        except ValueError as problem:
+            return submission_form(content, target_field, feedback_request, str(problem), resume, content_format), 400
+        error = submission_error(content, target_field, feedback_request, content_format)
         if error is not None:
-            return submission_form(content, target_field, feedback_request, error, resume), 400
+            return submission_form(content, target_field, feedback_request, error, resume, content_format), 400
         privacy = {}
         if "private" in request.form:
             token = chosen_share_token(resume["share_token"])
             if token != resume["share_token"]:
                 privacy["share_token"] = token
-        changed = database.update_resume(resume_id, redact(content), redact(target_field.strip()),
-                                         redact(feedback_request), **privacy)
+        changed = database.update_resume(resume_id, content, redact(target_field.strip()),
+                                         redact(feedback_request), content_format=content_format, **privacy)
         if not changed:
             abort(404)
         flash("Resume updated. Existing comments were kept.")
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
-                           resume["feedback_request"], resume=resume)
+                           resume["feedback_request"], resume=resume, content_format=resume["content_format"])
 
 
 @bp.post("/resumes/<int:resume_id>/share-link")
@@ -349,3 +372,19 @@ def list_return_context():
     endpoint = "resumes.mine" if parts.path == "/my-resumes" else "resumes.feed"
     return {"back_url": url_for(endpoint, page=page, field=field),
             "back_label": "Back to My Résumés" if endpoint == "resumes.mine" else "Back to Browse"}
+
+
+def submitted_content(content, content_format):
+    """Validate and redact the submitted text before it is saved."""
+    if content_format == "html" and not current_app.config["RICH_TEXT_ENABLED"]:
+        raise ValueError("Formatted editing is not available yet.")
+    original = prepare_content(content, content_format)
+    if content_format == "html":
+        content = redact_formatted(original, EMAIL, "[email]")
+        content = redact_formatted(content, PHONE, "[phone]")
+    else:
+        content = redact(original)
+    if content != original:
+        # A marker can be longer than a short email, so check the stored length too.
+        content = prepare_content(content, content_format)
+    return content, content_format

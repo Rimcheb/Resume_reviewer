@@ -4,6 +4,7 @@ import math
 import time
 
 from backend import database
+from backend.rich_text import formatted_lines
 
 
 COMMENT_LIMIT = 5000
@@ -30,6 +31,8 @@ def comment_error(content):
 
 def resume_lines(resume):
     """The lines shown, matching the numbered list on the resume page."""
+    if resume.get("content_format") == "html":
+        return formatted_lines(resume["content"])
     return resume["content"].splitlines() or [""]
 
 
