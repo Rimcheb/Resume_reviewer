@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from backend import database
 from backend.auth import login_required
-from backend.permissions import require_owner
+from backend.permissions import require_peer_feedback_owner
 
 bp = Blueprint("ratings", __name__)
 
@@ -20,9 +20,7 @@ def ratable_comment(comment_id):
     resume = database.get_resume_by_id(comment["resume_id"])
     if resume is None:
         abort(404)
-    require_owner(resume["user_id"])
-    if comment["author_id"] == g.user["id"]:
-        abort(403)
+    require_peer_feedback_owner(resume["user_id"], comment["author_id"])
     return comment
 
 
@@ -97,10 +95,11 @@ def exaggeration(comment_id):
 @bp.get("/reviewers/<int:user_id>")
 @login_required
 def reviewer(user_id):
-    """Show only the member ID and derived helpfulness, never their email or hash."""
+    """Show opted-in expertise, a public name and ratings without private account data."""
     reviewer_user = database.get_user_by_id(user_id)
     if reviewer_user is None:
         abort(404)
     return render_template("reviewer.html", user_id=user_id, display_name=reviewer_user["display_name"],
+                           review_fields=reviewer_user["review_fields"], expertise_bio=reviewer_user["expertise_bio"],
                            min_reviews=MIN_REVIEWS,
                            reputation=database.get_reputation(user_id))
