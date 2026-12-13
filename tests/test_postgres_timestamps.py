@@ -53,7 +53,7 @@ class PostgresTimestampTests(unittest.TestCase):
             naive_comment = database.create_comment(newer, reviewer, "Imported review")["id"]
 
         with self.engine.begin() as connection:
-            for table in ("resumes", "comments"):
+            for table in ("resumes", "comments", "resume_revisions"):
                 columns = {column["name"]: column["type"] for column in inspect(connection).get_columns(table)}
                 self.assertIsInstance(columns["created_at"], DateTime)
                 self.assertTrue(columns["created_at"].timezone)

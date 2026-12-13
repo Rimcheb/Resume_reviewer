@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <title>Blue check in a pale blue circle</title>
+
+<circle cx="20" cy="20" r="20" fill="#edf5ff"/>
+<path d="m12 20 5 5 11-11" fill="none" stroke="#0867ce" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

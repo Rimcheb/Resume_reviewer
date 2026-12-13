@@ -14,6 +14,7 @@
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
 <form class="card editor after-card" method="post" enctype="multipart/form-data"
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
+    <input type="hidden" name="content_format" value="{{ content_format }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset class="resume-visibility">
         <legend>Who can read your resume and feedback request?</legend>
@@ -57,7 +58,7 @@
            aria-describedby="resume-file-note file-too-big" data-max-bytes="{{ max_upload_bytes }}">
     <p id="file-too-big" class="message-error" role="alert" hidden>{{ too_big }}</p>
     <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
-    <button type="submit" aria-describedby="resume-file-note" formnovalidate
+    <button class="secondary-action" type="submit" aria-describedby="resume-file-note" formnovalidate
             formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
     <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
         Check and edit the text before saving. Only the text is saved.</p>
@@ -66,7 +67,7 @@
 
     <div class="paste-mode">
     <label for="resume">Resume text</label>
-    <textarea id="resume" name="resume" rows="12" maxlength="{{ resume_limit }}" aria-describedby="resume-note"
+    <textarea id="resume" name="resume" rows="12" maxlength="{{ html_limit if content_format == 'html' else resume_limit }}" aria-describedby="resume-note"
               placeholder="Paste your resume here...">{{ content }}</textarea>
     <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
     </div>
