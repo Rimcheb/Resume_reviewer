@@ -11,6 +11,15 @@
 </div></header>
 {% set private = request.form.get("private") == "1" if "private" in request.form else (resume and resume.share_token) %}
 <p>Reviewing is free. There are no fees.</p>
+{% if preview_content is not none %}
+<section class="resume-preview" aria-labelledby="preview-heading">
+    <h3 id="preview-heading">Preview only — not published</h3>
+    <h4>{{ target_field }}</h4>
+    {% if feedback_request %}<p>Requested feedback</p><div class="feedback-request">{{ preview_feedback }}</div>{% endif %}
+    <div class="resume-text{% if content_format == 'html' %} rich-resume{% endif %}">{{ preview_content|resume_content(content_format) }}</div>
+    <p><a href="#resume">Back to editing</a></p>
+</section>
+{% endif %}
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
 <form class="card editor after-card" method="post" enctype="multipart/form-data"
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
@@ -42,7 +51,8 @@
 
     <label for="feedback_request">What would you like feedback on? (optional)</label>
     <textarea id="feedback_request" name="feedback_request" rows="3"
-              maxlength="{{ feedback_limit }}" aria-describedby="feedback-limit">{{ feedback_request }}</textarea>
+              maxlength="{{ feedback_limit }}" aria-describedby="feedback-limit">
+{{ feedback_request }}</textarea>
     <p id="feedback-limit" class="note">Up to {{ feedback_limit }} characters.</p>
 
     {% set mode = input_mode or request.form.get("input_mode") or ("paste" if content else "upload") %}
@@ -67,9 +77,11 @@
 
     <div class="paste-mode">
     <label for="resume">Resume text</label>
-    <textarea id="resume" name="resume" rows="12" maxlength="{{ html_limit if content_format == 'html' else resume_limit }}" aria-describedby="resume-note"
-              placeholder="Paste your resume here...">{{ content }}</textarea>
+    <textarea id="resume" name="resume" rows="12" maxlength="{{ html_limit if content_format == 'html' else resume_limit }}"
+              aria-describedby="resume-note" placeholder="Paste your resume here...">
+{{ content }}</textarea>
     <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
+    <button type="submit" formaction="{{ url_for('resumes.preview', resume_id=resume.id) if resume else url_for('resumes.preview') }}" formnovalidate>Preview résumé</button>
     </div>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>
 </form>
