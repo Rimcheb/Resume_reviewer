@@ -166,7 +166,8 @@ def detail(resume_id):
         deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
     )
     if just_submitted:
-        session.pop("submitted_resume_id")
+        if request.method == "GET":
+            session.pop("submitted_resume_id")
         response = make_response(page)
         response.cache_control.no_store = True
         return response
