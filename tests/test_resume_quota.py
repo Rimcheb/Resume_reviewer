@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
-from app_fixtures import create_test_app
 from backend import database, resumes
+from app_fixtures import create_test_app
 from backend.feedback_api import create_app as create_feedback_app
 
 
@@ -63,6 +63,8 @@ class ResumeQuotaTests(unittest.TestCase):
             saved = database.list_resumes(user_id=self.user_id)
             self.assertEqual(len(saved), 1)
             self.assertEqual(sessions[303].get("submitted_resume_id"), saved[0]["id"])
+            revision = database.get_current_revision(saved[0]["id"])
+            self.assertEqual(revision["content"], saved[0]["content"])
 
     def test_failed_insert_does_not_spend_allowance(self):
         with self.app.app_context():

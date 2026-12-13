@@ -262,6 +262,42 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         self.assertEqual(self.call('GET', path).json['content'], content)
 
+    def test_review_shaped_replies_keep_the_original_rich_text_revision_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<h2>Projects</h2><p><strong>Built</strong> a scheduler.</p>',
+                      content_format='html')
+        created = self.call('POST', '/api/resumes', fields)
+        self.assertEqual(created.status_code, 201)
+        resume_id = created.json['id']
+        resume_path = f'/api/resumes/{resume_id}'
+        comments_path = resume_path + '/comments'
+        with self.app.app_context():
+            original = database.get_current_revision(resume_id)['id']
+        parent = self.call('POST', comments_path, {'content': 'Original note.', 'revision_id': original})
+        self.assertEqual(parent.status_code, 201)
+
+        changed = self.call('PATCH', resume_path, dict(fields, content='<p>A different résumé.</p>'))
+        self.assertEqual(changed.status_code, 200)
+        with self.app.app_context():
+            current = database.get_current_revision(resume_id)['id']
+        self.assertNotEqual(current, original)
+        parent_id = parent.json['id']
+        for author in (self.owner, self.peer):
+            with self.subTest(author=author['id']):
+                reply = self.call('POST', comments_path, {
+                    'content': self.review_text(), 'parent_id': parent_id, 'revision_id': current,
+                    'line_number': 2, 'line_text': 'Built a scheduler.',
+                }, author)
+                self.assertEqual(reply.status_code, 201)
+                self.assertIsNone(reply.json['review_seconds'])
+                path = f'/api/comments/{reply.json["id"]}'
+                edited = self.call('PATCH', path, {'content': 'A short clarification.'}, author)
+                self.assertEqual(edited.status_code, 200)
+                saved = self.call('GET', path, user=author).json
+                self.assertEqual(saved['content'], 'A short clarification.')
+                self.assertEqual((saved['parent_id'], saved['revision_id']), (parent_id, original))
+                self.assertEqual((saved['line_number'], saved['line_text']), (2, 'Built a scheduler.'))
+
     def test_owner_followup_with_review_headings_can_be_edited_as_free_text(self):
         resume = self.resume()
         content = self.review_text()
