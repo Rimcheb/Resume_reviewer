@@ -38,11 +38,11 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, free_posts=None):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain", free_posts=None):
     """Save a resume, or return None when the requested posting allowance is used up."""
     options = {} if free_posts is None else {"free_posts": free_posts}
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request, share_token, **options
+        user_id, content, target_field, feedback_request, share_token, content_format=content_format, **options
     )
 
 
@@ -90,13 +90,13 @@ def replace_share_link(resume_id, owner_id):
     return current_app.extensions["feedback"].replace_share_link(resume_id, owner_id)
 
 
-def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+def update_resume(resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
     """Update validated fields after an ownership check.
 
     share_token is left as it is unless given: a token makes the resume private, None public.
     """
     return current_app.extensions["feedback"].update_resume(
-        resume_id, content, target_field, feedback_request, share_token
+        resume_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
 
 
