@@ -101,8 +101,13 @@ def is_valid_structured_review(content):
     return answers is not None and _review_answers_error(answers.values()) is None
 
 
+def requires_review_template(resume, author_id, parent_id):
+    """Require the template for top-level feedback from another member."""
+    return parent_id is None and author_id != resume["user_id"]
+
+
 def peer_review_parts(resume, comment):
-    """Recognize structured peer reviews while keeping owner follow-ups free text."""
-    if comment["author_id"] == resume["user_id"]:
+    """Recognize saved structured reviews and leave replies in free text."""
+    if not requires_review_template(resume, comment["author_id"], comment.get("parent_id")):
         return None
     return review_sections(comment["content"])
