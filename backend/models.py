@@ -22,6 +22,7 @@ class User(Base):
     password_hash = Column(Text, nullable=False)
     # Fields from FIELDS this member can review, one per line (a short, fixed list).
     review_fields = Column(Text, nullable=False, server_default="")
+    expertise_bio = Column(Text, nullable=False, server_default="")
     # Only ever goes up, so deleting a resume does not free a post for reuse.
     resumes_posted = Column(Integer, nullable=False, server_default="0")
     __table_args__ = (CheckConstraint(func.length(func.trim(email)) > 0),)
@@ -46,6 +47,19 @@ class Resume(Base):
     )
 
 
+class ResumeRevision(Base):
+    """An immutable snapshot created when résumé content or context changes."""
+    __tablename__ = "resume_revisions"
+    id = Column(Integer, primary_key=True)
+    resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
+    content = Column(Text, nullable=False)
+    content_format = Column(Text, nullable=False)
+    target_field = Column(Text, nullable=False)
+    feedback_request = Column(Text, nullable=False)
+    created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    __table_args__ = (Index("ix_revisions_resume_id", "resume_id", "id"),)
+
+
 class Comment(Base):
     """Feedback or a follow-up written by a user on a resume."""
 
@@ -54,6 +68,9 @@ class Comment(Base):
     resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
     applied = Column(Integer, nullable=False, server_default="0")  # owner used this advice
     author_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    revision_id = Column(Integer, ForeignKey("resume_revisions.id"), nullable=True)
+    parent_id = Column(Integer, ForeignKey("comments.id"), nullable=True)
+    is_deleted = Column(Integer, nullable=False, server_default="0")
     content = Column(Text, nullable=False)
     # Set by the resume owner when advice pushes them to exaggerate or invent results.
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")

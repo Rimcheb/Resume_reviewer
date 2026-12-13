@@ -60,7 +60,7 @@ def existing_resume(resume_id):
 
 def existing_comment(comment_id):
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     return comment
 
@@ -188,22 +188,43 @@ def create_app(config=None):
         if request.method == "GET":
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
+        if not isinstance(data, dict):
+            abort(400)
+        parent_id = data.pop("parent_id", None)
+        revision_id = data.pop("revision_id", None)
+        if parent_id is not None:
+            if type(parent_id) is not int:
+                abort(400)
+            parent = database.get_comment_by_id(parent_id)
+            if (parent is None or parent["resume_id"] != resume_id
+                    or parent["is_deleted"] or parent["parent_id"] is not None):
+                abort(400)
+            revision_id = parent["revision_id"]
+        reviewed = resume
+        if revision_id is not None:
+            if type(revision_id) is not int:
+                abort(400)
+            reviewed = database.get_revision(resume_id, revision_id)
+            if reviewed is None:
+                abort(400)
         number, quote = None, None
-        if isinstance(data, dict) and set(data) == {"content", "line_number", "line_text"}:
+        if set(data) == {"content", "line_number", "line_text"}:
             content, number, quote = data["content"], data["line_number"], data["line_text"]
-            lines = resume_lines(resume)
+            lines = resume_lines(reviewed)
             if type(number) is not int or not 1 <= number <= len(lines) or quote != lines[number - 1]:
                 abort(400)
+        elif set(data) == {"content"}:
+            content = data["content"]
         else:
-            content, = json_fields("content")
+            abort(400)
         if not isinstance(content, str) or comment_error(content):
             abort(400)
         spent = None
-        if resume["user_id"] != g.user["id"]:
+        if resume["user_id"] != g.user["id"] and parent_id is None:
             spent = review_seconds(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote, revision_id=revision_id, parent_id=parent_id)), 201
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

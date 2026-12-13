@@ -153,32 +153,25 @@ def valid_display_name(value):
     )
 
 
+def account_page(error=None, bio_value=None):
+    """Show posting credits and profile settings, including after a validation error."""
+    balance = database.review_balance(g.user["id"])
+    return render_template("account.html", balance=balance, remaining_posts=remaining_posts(balance),
+                           fields=FIELDS, chosen=g.user["review_fields"], error=error, bio_value=bio_value)
+
+
 @bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
     """Show the current user's account without exposing password data."""
-    error = None
     if request.method == "POST":
         display_name = request.form.get("display_name", "").strip()
-        if valid_display_name(display_name):
-            database.update_display_name(g.user["id"], display_name)
-            flash("Display name updated.")
-            return redirect(url_for("auth.account"), code=303)
-        error = "Use a display name with 1 to 80 characters, without @ or control characters."
-    balance = database.review_balance(g.user["id"])
-    return render_template(
-        "account.html", balance=balance, remaining_posts=remaining_posts(balance),
-        fields=FIELDS, chosen=g.user["review_fields"], error=error,
-    ), 400 if error else 200
-
-
-@bp.post("/account/fields")
-@login_required
-def review_fields():
-    """Save the fields the signed-in member can review."""
-    database.update_review_fields(g.user["id"], chosen_fields(request.form))
-    flash("Your review fields were saved.")
-    return redirect(url_for("auth.account"), code=303)
+        if not valid_display_name(display_name):
+            return account_page(error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
+        database.update_display_name(g.user["id"], display_name)
+        flash("Display name updated.")
+        return redirect(url_for("auth.account"), code=303)
+    return account_page()
 
 
 @bp.get("/")
@@ -187,3 +180,25 @@ def index():
     if g.user is None:
         return redirect(url_for("auth.login"))
     return redirect(url_for("resumes.feed"))
+
+
+@bp.post("/account/fields")
+@login_required
+def review_fields():
+    """Save the existing field preferences for the authenticated member."""
+    database.update_review_fields(g.user["id"], chosen_fields(request.form))
+    flash("Your review fields were saved.")
+    return redirect(url_for("auth.account"), code=303)
+
+
+@bp.post("/account/bio")
+@login_required
+def expertise_bio():
+    """Allow members to change only their own optional public expertise bio."""
+    bio = request.form.get("expertise_bio", "").strip()
+    if len(bio) > 500 or any(unicodedata.category(c).startswith("C") and c not in "\n\t\r" for c in bio):
+        return account_page(
+            bio_value=bio, error="Keep your expertise bio within 500 characters and remove unsupported control characters."), 400
+    database.update_expertise_bio(g.user["id"], bio)
+    flash("Your expertise bio was saved.")
+    return redirect(url_for("auth.account", _anchor="expertise"), code=303)

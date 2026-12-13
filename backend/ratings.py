@@ -15,7 +15,7 @@ MIN_REVIEWS = 3
 def ratable_comment(comment_id):
     """Only a resume owner may rate a comment written by someone else."""
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     resume = database.get_resume_by_id(comment["resume_id"])
     if resume is None:
@@ -97,10 +97,11 @@ def exaggeration(comment_id):
 @bp.get("/reviewers/<int:user_id>")
 @login_required
 def reviewer(user_id):
-    """Show only the member ID and derived helpfulness, never their email or hash."""
+    """Show opted-in expertise, a public name and ratings without private account data."""
     reviewer_user = database.get_user_by_id(user_id)
     if reviewer_user is None:
         abort(404)
     return render_template("reviewer.html", user_id=user_id, display_name=reviewer_user["display_name"],
+                           review_fields=reviewer_user["review_fields"], expertise_bio=reviewer_user["expertise_bio"],
                            min_reviews=MIN_REVIEWS,
                            reputation=database.get_reputation(user_id))
