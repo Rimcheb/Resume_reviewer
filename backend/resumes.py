@@ -5,7 +5,7 @@ import secrets
 import time
 from urllib.parse import urlsplit, parse_qs
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, make_response, redirect, render_template, request, session, url_for
 
 from backend import database
 from backend.auth import login_required
@@ -129,6 +129,7 @@ def create():
     )
     if resume is None:
         return render_template("error.html", message=NEED_REVIEW), 403
+    session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
 
@@ -156,11 +157,20 @@ def detail(resume_id):
         parts = peer_review_parts(resume, comment)
         if parts is not None:
             reviews.append({"comment": comment, "parts": parts})
-    return render_template("view_resume.html", resume=resume, comments=comments, reviews=reviews,
-                           ratings=database.list_ratings(resume_id),
-                           comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
-                           line_count=line_count(resume), version=resume_version(resume),
-                           deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context())
+    just_submitted = g.user["id"] == resume["user_id"] and session.get("submitted_resume_id") == resume_id
+    page = render_template(
+        "view_resume.html", resume=resume, comments=comments, reviews=reviews,
+        just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
+        comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
+        line_count=line_count(resume), version=resume_version(resume),
+        deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
+    )
+    if just_submitted:
+        session.pop("submitted_resume_id")
+        response = make_response(page)
+        response.cache_control.no_store = True
+        return response
+    return page
 
 
 @bp.route("/resumes/<int:resume_id>/edit", methods=["GET", "POST"])
