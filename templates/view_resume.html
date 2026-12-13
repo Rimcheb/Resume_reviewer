@@ -2,6 +2,14 @@
 {% block title %}Resume {{ resume.id }} | Resume Reviewer{% endblock %}
 {% block page_class %} review-page{% endblock %}
 {% block content %}
+{% if just_submitted %}
+<p class="message message-success submission-confirmation" role="status">
+    <img src="{{ url_for('static', filename='success-check.svg') }}" alt="" aria-hidden="true" width="32" height="32">
+    Resume submitted successfully.
+</p>
+<div id="submission-confetti" aria-hidden="true"></div>
+<script src="{{ url_for('static', filename='submission_confetti.js') }}" defer></script>
+{% endif %}
 <div class="resume-review">
     <header class="page-heading"><div>
         <p><a class="back-link" href="{{ back_url }}">{{ back_label }}</a></p>
