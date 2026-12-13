@@ -167,6 +167,7 @@ def resume_data(resume, has_peer_feedback=False):
         "id": resume.id,
         "user_id": resume.user_id,
         "content": resume.content,
+        "content_format": resume.content_format,
         "created_at": utc_timestamp(resume.created_at),
         "target_field": resume.target_field,
         "feedback_request": resume.feedback_request,
@@ -175,11 +176,11 @@ def resume_data(resume, has_peer_feedback=False):
     }
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
     """Save one resume and roll back if any database operation fails."""
     db = get_db()
     resume = Resume(user_id=user_id, content=content, target_field=target_field,
-                    feedback_request=feedback_request, share_token=share_token)
+                    feedback_request=feedback_request, share_token=share_token, content_format=content_format)
     try:
         db.add(resume)
         db.flush()
@@ -314,7 +315,7 @@ def replace_share_link(resume_id, owner_id):
         raise
 
 
-def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+def update_resume(resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
     """Change only the editable fields, keeping ownership, creation time, and comments.
 
     Visibility changes only when share_token is passed explicitly (... means keep it).
@@ -325,6 +326,7 @@ def update_resume(resume_id, content, target_field, feedback_request, share_toke
         if resume is None:
             return False
         resume.content = content
+        resume.content_format = content_format
         resume.target_field = target_field
         resume.feedback_request = feedback_request
         if share_token is not ...:
