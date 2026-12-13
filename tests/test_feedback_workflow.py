@@ -108,7 +108,9 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.assertNotIn(resume_text, feed.text)
         self.assertNotRegex(feed.text, rf'href="{re.escape(path)}[?"]')
         self.assertEqual(peer.get(path).status_code, 404)
-        self.assertEqual(peer.get(invite).location, path)
+        opened = peer.get(invite)
+        self.assertEqual(opened.status_code, 302, "Open private invitation")
+        self.assertEqual(opened.location, path)
         self.assertIn(resume_text, peer.get(path).text)
 
         answers = {
@@ -121,7 +123,9 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.assertIn("No comments yet.", owner.get(path).text)
 
         comment_id = self.post_review(peer, path, **answers)
-        detail = owner.get(path).text
+        saved = owner.get(path)
+        self.assertEqual(saved.status_code, 200, "Reload saved review")
+        detail = saved.text
         self.assertIn(answers["clarity"], detail)
         self.assertIn('href="#line-1">On line 1', detail)
         self.assertIn("Peer feedback received", detail)

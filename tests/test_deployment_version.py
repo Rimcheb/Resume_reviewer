@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from scripts.check_deployment import check_deployment
 
 COMMIT = "a" * 40
@@ -18,7 +18,7 @@ class DeploymentVersionTests(unittest.TestCase):
     def test_version_works_with_a_session_and_no_database(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "missing.sqlite"
-            app = create_app({"TESTING": True, "SECRET_KEY": "test-only",
+            app = create_test_app({"TESTING": True, "SECRET_KEY": "test-only",
                               "DATABASE_URL": "", "DATABASE": str(database),
                               "SESSION_COOKIE_SECURE": False, "APP_COMMIT_SHA": COMMIT})
             self.addCleanup(app.extensions["database_engine"].dispose)
