@@ -13,6 +13,13 @@ def require_owner(owner_id):
         abort(403)
 
 
+def require_peer_feedback_owner(owner_id, author_id):
+    """Only résumé owners may rate feedback left by another member."""
+    require_owner(owner_id)
+    if author_id == owner_id:
+        abort(403)
+
+
 def grant_shared_view(share_token):
     """Remember that this browser opened a private resume's share link."""
     tokens = [token for token in session.get("share_tokens", []) if token != share_token]
