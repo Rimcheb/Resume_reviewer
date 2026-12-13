@@ -35,6 +35,17 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertEqual(json.loads(sent.data), {'content': 'Useful advice'})
             self.assertEqual(sent.full_url, 'http://feedback:10000/api/resumes/3/comments')
 
+    def test_comment_request_sends_reply_context_and_leaves_timing_to_the_api(self):
+        with self.app.test_request_context('/'):
+            g.user = {'id': 7}
+            client = self.app.extensions['feedback']
+            with patch('backend.feedback_client.urlopen', return_value=io.BytesIO(b'{"id": 1}')) as send:
+                client.create_comment(3, 7, 'A reply', 360, 1, 'Old line',
+                                      revision_id=2, parent_id=5, review_started_at=12345)
+            self.assertEqual(json.loads(send.call_args.args[0].data), {
+                'content': 'A reply', 'parent_id': 5, 'revision_id': 2, 'line_number': 1, 'line_text': 'Old line',
+            })
+
     def test_outage_marks_web_unready_and_returns_a_plain_retryable_page(self):
         web = self.app.test_client()
         from backend import database

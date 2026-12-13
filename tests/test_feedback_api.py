@@ -4,6 +4,7 @@ import time
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from backend import database
 from backend.comments import review_content
@@ -44,6 +45,19 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': '99999'},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
             self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
+
+    def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<p>Original</p>', content_format='html')
+        created = self.call('POST', '/api/resumes', dict(fields, share_token='private-link'))
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/resumes/{created.json["id"]}'
+        edited = self.call('PATCH', path, dict(fields, content='<p>Updated</p>'))
+        self.assertEqual(edited.status_code, 200)
+        saved = self.call('GET', path).json
+        self.assertEqual(saved['content'], '<p>Updated</p>')
+        self.assertEqual(saved['content_format'], 'html')
+        self.assertEqual(saved['share_token'], 'private-link')
 
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
@@ -119,6 +133,48 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path + '/comments').json, [])
         self.assertEqual(self.call('DELETE', path).status_code, 200)
         self.assertEqual(self.call('GET', path).status_code, 404)
+
+    def test_reply_quotes_parent_revision_and_leaves_peer_timer_for_a_review(self):
+        resume = self.resume()
+        resume_id = resume['id']
+        peer_id = self.peer['id']
+        path = f'/api/resumes/{resume_id}/comments'
+        with self.app.app_context():
+            viewed = database.get_current_revision(resume_id)['id']
+            parent = database.create_comment(resume_id, self.owner['id'], 'Original comment', revision_id=viewed)
+            database.update_resume(resume_id, 'New text', 'Research', '')
+            current = database.get_current_revision(resume_id)['id']
+            started = database.start_review(resume_id, peer_id, int(time.time()) - 360)
+
+        old_line = {'line_number': 1, 'line_text': resume['content']}
+        reply = self.call('POST', path, {
+            'content': 'A reply', 'parent_id': parent['id'], 'revision_id': current, **old_line,
+        }, self.peer)
+        self.assertEqual(reply.status_code, 201)
+        self.assertEqual(reply.json['parent_id'], parent['id'])
+        self.assertEqual(reply.json['revision_id'], viewed)
+        self.assertEqual(reply.json['line_text'], resume['content'])
+        self.assertIsNone(reply.json['review_seconds'])
+        with self.app.app_context():
+            self.assertEqual(database.get_review_start(resume_id, peer_id), started)
+            self.assertEqual(database.review_balance(peer_id)['given'], 0)
+
+        content, error = review_content(dict(clarity='Explain the outcome.', formatting='Use headings.',
+                                             role_fit='Name the role.', top_changes='Show a project.'))
+        self.assertIsNone(error)
+        review_fields = {'content': content, 'revision_id': viewed, **old_line}
+        with patch('backend.feedback_api.review_timing', return_value=(started - 60, 420)):
+            conflict = self.call('POST', path, review_fields, self.peer)
+        self.assertEqual(conflict.status_code, 409)
+
+        review = self.call('POST', path, review_fields, self.peer)
+        self.assertEqual(review.status_code, 201)
+        self.assertEqual(review.json['revision_id'], viewed)
+        self.assertEqual(review.json['line_text'], resume['content'])
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(resume_id, peer_id))
+            self.assertEqual(database.review_balance(peer_id)['given'], 1)
+            self.assertEqual(len(database.list_comments(resume_id)), 3)
 
     def test_owner_cannot_rate_their_own_followup(self):
         resume = self.resume()

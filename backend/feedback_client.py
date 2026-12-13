@@ -55,9 +55,10 @@ class FeedbackClient:
         except FeedbackUnavailable:
             return False
 
-    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None):
+    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
         return self.request("POST", "/api/resumes", dict(
-            content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token))
+            content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token,
+            content_format=content_format))
 
     def get_resume_by_token(self, token):
         return self.request("POST", "/api/shared-resume", {"token": token}, missing_ok=True)
@@ -74,8 +75,9 @@ class FeedbackClient:
         # The service obtains the owner ID from the authenticated request.
         return self.request("POST", f"/api/resumes/{resume_id}/share-link")["changed"]
 
-    def update_resume(self, resume_id, content, target_field, feedback_request, share_token=...):
-        fields = dict(content=content, target_field=target_field, feedback_request=feedback_request)
+    def update_resume(self, resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
+        fields = dict(content=content, target_field=target_field, feedback_request=feedback_request,
+                      content_format=content_format)
         if share_token is not ...:
             fields["share_token"] = share_token
         return self.request("PATCH", f"/api/resumes/{resume_id}", fields)["changed"]
@@ -84,9 +86,13 @@ class FeedbackClient:
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
     def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
-                       review_started_at=None):
+                       revision_id=None, parent_id=None, review_started_at=None):
         # The service reads its own review timer when it saves the comment.
         fields = {"content": content}
+        if parent_id is not None:
+            fields["parent_id"] = parent_id
+        if revision_id is not None:
+            fields["revision_id"] = revision_id
         if line_number is not None:
             fields.update(line_number=line_number, line_text=line_text)
         try:
