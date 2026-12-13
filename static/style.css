@@ -176,7 +176,7 @@ a:focus-visible, button:focus-visible, textarea:focus, input:focus, select:focus
     font-weight: 750;
 }
 
-textarea, select, input:not([type="hidden"]) {
+textarea, select, input:not([type="hidden"], [type="checkbox"], [type="radio"]) {
     width: 100%;
     min-width: 0;
     min-height: 44px;
@@ -192,8 +192,64 @@ textarea {
     resize: vertical;
 }
 
-textarea:focus, select:focus, input:not([type="hidden"]):focus {
+textarea:focus, select:focus, input:not([type="hidden"], [type="checkbox"], [type="radio"]):focus {
     border-color: var(--color-focus-border);
+}
+
+/* Checkboxes and radios keep their normal size with the label beside them.
+   The text-box rule above used to stretch them into full-width empty boxes. */
+input[type="checkbox"], input[type="radio"] {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: 2px;
+}
+
+/* A label that wraps its checkbox/radio: box and text on one line, 44px tap target. */
+fieldset:not(.input-mode) label:has(> input[type="checkbox"], > input[type="radio"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    cursor: pointer;
+}
+
+/* "Fields you can review": two columns where there is room, one on phones. */
+.field-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    column-gap: var(--space-4);
+}
+
+.field-choices legend, .field-choices .note {
+    grid-column: 1 / -1;
+}
+
+/* Public/Private radios: one choice per row, each circle beside its own label.
+   The radios stay siblings of #submission-audience so the "~" rule below still works. */
+.resume-visibility {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: var(--space-2);
+}
+
+.resume-visibility legend, .resume-visibility p {
+    grid-column: 1 / -1;
+}
+
+.resume-visibility label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
 }
 
 .submit-page #resume {

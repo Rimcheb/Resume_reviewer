@@ -13,8 +13,8 @@
 </form>
 <p class="after-card">You are logged in as {{ g.user["email"] }}.</p>
 <p>You have reviewed {{ balance.given }} resume{{ "" if balance.given == 1 else "s" }} and posted
-    {{ balance.posted }}. Your first resume is free; after that, each resume you review lets you
-    post one more.</p>
+    {{ balance.posted }}. You can post your first resume right away. After that, review someone
+    else's resume to post another. Resume Reviewer never asks for payment.</p>
 {% if remaining_posts %}
 <p>You can post {{ remaining_posts }} more resume{{ "" if remaining_posts == 1 else "s" }}.
     <a class="action" href="{{ url_for('resumes.new') }}">Submit a resume</a></p>
