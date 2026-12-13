@@ -47,17 +47,22 @@ class ResumeQuotaTests(unittest.TestCase):
             client = self.app.test_client()
             with client.session_transaction() as session:
                 session["user_id"] = self.user_id
-            return client.post("/resumes", data={
+            response = client.post("/resumes", data={
                 "resume": content, "target_field": "Research", "feedback_request": "Check clarity."
-            }).status_code
+            })
+            with client.session_transaction() as session:
+                return response.status_code, dict(session)
 
         with patch.object(resumes, "resumes_allowed", side_effect=wait_after_read):
             with ThreadPoolExecutor(max_workers=2) as executor:
-                statuses = list(executor.map(submit, ["A research resume.", "Another research resume."]))
-        self.assertEqual(sorted(statuses), [303, 403])
+                sessions = dict(executor.map(submit, ["A research resume.", "Another research resume."]))
+        self.assertEqual(sorted(sessions), [303, 403])
+        self.assertNotIn("submitted_resume_id", sessions[403])
         with self.app.app_context():
             self.assertEqual(database.review_balance(self.user_id), {"given": 0, "posted": 1})
-            self.assertEqual(len(database.list_resumes(user_id=self.user_id)), 1)
+            saved = database.list_resumes(user_id=self.user_id)
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(sessions[303].get("submitted_resume_id"), saved[0]["id"])
 
     def test_failed_insert_does_not_spend_allowance(self):
         with self.app.app_context():
