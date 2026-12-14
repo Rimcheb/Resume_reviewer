@@ -24,6 +24,26 @@ The command adds missing tables and columns in one transaction. On the first
 upgrade it counts existing résumé posts and gives credit for existing peer
 reviews. Running it again preserves balances and ratings.
 
+## Before promoting a schema change
+
+1. Agree on the rollout, write pause and rollback with the database owner. Take
+   a hosted Postgres snapshot or `pg_dump` backup. Restore it into a separate
+   database and rehearse `python -m flask --app app upgrade-postgres` there
+   using the release code.
+2. Check the schema changes included in the release. Verify the partial indexes
+   `ix_resumes_share_token` and `ix_review_credits_resume_id` when those changes
+   ship. For the timestamp conversion, confirm `created_at` on `resumes`,
+   `comments` and `resume_revisions` is `timestamp with time zone` and preserves
+   existing dates. Confirm `/ready` returns HTTP 200 with the restored database.
+3. At cutover, pause writes, take a final backup and verify its restore. With
+   the release code and hosted `DATABASE_URL`, run
+   `python -m flask --app app upgrade-postgres` once. Repeat the schema and
+   `/ready` checks before routing traffic. If a check fails, keep traffic off
+   the candidate and work with the database owner to return to the previous
+   compatible app and database, restoring the verified backup if needed.
+
+## Verify the preview
+
 Open /ready, sign in with two test accounts, submit a sample resume, and comment
 from the second account. Push a change to the linked preview branch. Confirm Vercel
 deploys the new commit and both users can read the same discussion. To deploy
