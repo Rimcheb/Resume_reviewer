@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import String, column, create_engine, select, values
@@ -29,6 +30,7 @@ class PostgresFieldTests(unittest.TestCase):
             actual = connection.execute(select(rows.c.label, postgres_field(rows.c.label))).all()
         self.assertEqual(actual, [(label, normalize_field(label)) for label in labels])
 
+    @patch("backend.review_credits.FREE_POSTS", 5)
     def test_filter_happens_before_pagination(self):
         schema = f'test_feed_{uuid4().hex}'
         with self.engine.begin() as connection:
