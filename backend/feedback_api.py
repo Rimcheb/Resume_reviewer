@@ -98,7 +98,8 @@ def create_app(config=None):
     def request_summary(response):
         # Never log authentication headers, request bodies or user records.
         if request.path.startswith("/api/"):
-            app.logger.info("%s %s -> %s", request.method, request.path, response.status_code)
+            route = request.url_rule.rule if request.url_rule else "<unmatched>"
+            app.logger.info("%s %s -> %s", request.method, route, response.status_code)
         return response
 
     @app.before_request
