@@ -5,12 +5,10 @@ from contextlib import closing
 from pathlib import Path
 from backend import database
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+from helpers import DiscussionFixture
 
 
-class ProfileTests(unittest.TestCase):
-    setUp = Fixture.setUp
-    login = Fixture.login
+class ProfileTests(DiscussionFixture, unittest.TestCase):
 
     def post(self, path, data):
         page = self.client.get('/account').get_data(as_text=True)
@@ -88,6 +86,3 @@ class ProfileTests(unittest.TestCase):
             self.assertFalse(upgrade_db(Path(self.temp.name) / 'unused.sqlite'))
         with closing(sqlite3.connect(backup)) as conn:
             self.assertNotIn('expertise_bio', [r[1] for r in conn.execute('PRAGMA table_info(users)')])
-
-
-del Fixture
