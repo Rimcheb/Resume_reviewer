@@ -25,6 +25,7 @@ from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadErr
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
+from backend.review_credits import remaining_posts
 from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
 
 bp = Blueprint("resumes", __name__)
@@ -92,8 +93,7 @@ def resumes_allowed(user_id):
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
     ponytail: extra reviews only bank more posts; priority matching for them can come later.
     """
-    balance = database.review_balance(user_id)
-    return max(0, balance["given"] + 1 - balance["posted"])
+    return remaining_posts(database.review_balance(user_id))
 
 
 NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
