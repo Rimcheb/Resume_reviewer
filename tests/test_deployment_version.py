@@ -19,8 +19,8 @@ class DeploymentVersionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "missing.sqlite"
             app = create_test_app({"TESTING": True, "SECRET_KEY": "test-only",
-                              "DATABASE_URL": "", "DATABASE": str(database),
-                              "SESSION_COOKIE_SECURE": False, "APP_COMMIT_SHA": COMMIT})
+                                   "DATABASE_URL": "", "DATABASE": str(database),
+                                   "SESSION_COOKIE_SECURE": False, "APP_COMMIT_SHA": COMMIT})
             self.addCleanup(app.extensions["database_engine"].dispose)
             client = app.test_client()
             with client.session_transaction() as session:
