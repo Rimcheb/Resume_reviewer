@@ -1,9 +1,12 @@
 """Define the tables and constraints used for new databases and ORM queries."""
 
-from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint, func
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
+
+# SQLite CURRENT_TIMESTAMP stores UTC text; Postgres can sort timestamp instants directly.
+CREATED_AT_TYPE = DateTime(timezone=True).with_variant(Text(), "sqlite")
 
 # The choices for Resume.target_field.
 FIELDS = (
@@ -22,6 +25,7 @@ class User(Base):
     password_hash = Column(Text, nullable=False)
     # Fields from FIELDS this member can review, one per line (a short, fixed list).
     review_fields = Column(Text, nullable=False, server_default="")
+    expertise_bio = Column(Text, nullable=False, server_default="")
     # Only ever goes up, so deleting a resume does not free a post for reuse.
     resumes_posted = Column(Integer, nullable=False, server_default="0")
     __table_args__ = (CheckConstraint(func.length(func.trim(email)) > 0),)
@@ -33,8 +37,9 @@ class Resume(Base):
     __tablename__ = "resumes"
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    content_format = Column(Text, nullable=False, server_default="plain")
     content = Column(Text, nullable=False)
-    created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    created_at = Column(CREATED_AT_TYPE, nullable=False, server_default=func.current_timestamp())
     target_field = Column(Text, nullable=False, server_default="")
     feedback_request = Column(Text, nullable=False, server_default="")
     share_token = Column(Text)  # set = private: hidden from the feed, readable via its share link
@@ -42,7 +47,22 @@ class Resume(Base):
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("ix_resumes_created_at_id", "created_at", "id"),
         Index("ix_resumes_user_created_at_id", "user_id", "created_at", "id"),
+        Index("ix_resumes_share_token", "share_token",
+              sqlite_where=share_token.is_not(None), postgresql_where=share_token.is_not(None)),
     )
+
+
+class ResumeRevision(Base):
+    """An immutable snapshot created when résumé content or context changes."""
+    __tablename__ = "resume_revisions"
+    id = Column(Integer, primary_key=True)
+    resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
+    content = Column(Text, nullable=False)
+    content_format = Column(Text, nullable=False)
+    target_field = Column(Text, nullable=False)
+    feedback_request = Column(Text, nullable=False)
+    created_at = Column(CREATED_AT_TYPE, nullable=False, server_default=func.current_timestamp())
+    __table_args__ = (Index("ix_revisions_resume_id", "resume_id", "id"),)
 
 
 class Comment(Base):
@@ -53,10 +73,13 @@ class Comment(Base):
     resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False)
     applied = Column(Integer, nullable=False, server_default="0")  # owner used this advice
     author_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    revision_id = Column(Integer, ForeignKey("resume_revisions.id"), nullable=True)
+    parent_id = Column(Integer, ForeignKey("comments.id"), nullable=True)
+    is_deleted = Column(Integer, nullable=False, server_default="0")
     content = Column(Text, nullable=False)
     # Set by the resume owner when advice pushes them to exaggerate or invent results.
     pushes_exaggeration = Column(Integer, nullable=False, server_default="0")
-    created_at = Column(Text, nullable=False, server_default=func.current_timestamp())
+    created_at = Column(CREATED_AT_TYPE, nullable=False, server_default=func.current_timestamp())
     review_seconds = Column(Integer)  # time from opening the resume to posting; None for follow-ups
     line_number = Column(Integer)  # resume line the comment is about; None for follow-ups
     line_text = Column(Text)  # that line's text when reviewed, to notice later edits
@@ -94,7 +117,11 @@ class ReviewCredit(Base):
     id = Column(Integer, primary_key=True)
     reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     resume_id = Column(Integer)
-    __table_args__ = (UniqueConstraint("reviewer_id", "resume_id"),)  # NULLs never clash
+    __table_args__ = (
+        UniqueConstraint("reviewer_id", "resume_id"),  # NULLs never clash
+        Index("ix_review_credits_resume_id", "resume_id",
+              sqlite_where=resume_id.is_not(None), postgresql_where=resume_id.is_not(None)),
+    )
 
 
 class CommentRating(Base):

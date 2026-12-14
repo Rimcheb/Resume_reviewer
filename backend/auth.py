@@ -11,6 +11,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend import database
 from backend.models import FIELDS
+from backend.review_credits import remaining_posts
 
 bp = Blueprint("auth", __name__)
 
@@ -70,7 +71,7 @@ def register():
 def load_user():
     """Read identity from the signed session, never from submitted form IDs."""
     g.user = None
-    if request.endpoint in ("health", "ready", "static"):
+    if request.endpoint in ("health", "ready", "version", "static"):
         return
     user_id = session.get("user_id")
     if isinstance(user_id, int):
@@ -133,7 +134,7 @@ def login():
                 session["user_id"] = user["id"]
                 return redirect(next_url, code=303)
         error = "Email or password is incorrect."
-    status = 401 if error else 200
+    status = 400 if error else 200
     return render_template("login.html", email=email, error=error, next_url=next_url), status
 
 
@@ -152,6 +153,13 @@ def valid_display_name(value):
     )
 
 
+def account_page(error=None, bio_value=None):
+    """Show posting credits and profile settings, including after a validation error."""
+    balance = database.review_balance(g.user["id"])
+    return render_template("account.html", balance=balance, remaining_posts=remaining_posts(balance),
+                           fields=FIELDS, chosen=g.user["review_fields"], error=error, bio_value=bio_value)
+
+
 @bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
@@ -159,20 +167,11 @@ def account():
     if request.method == "POST":
         display_name = request.form.get("display_name", "").strip()
         if not valid_display_name(display_name):
-            return render_template("account.html", balance=database.review_balance(g.user["id"]), fields=FIELDS, chosen=g.user["review_fields"], error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
+            return account_page(error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
         database.update_display_name(g.user["id"], display_name)
         flash("Display name updated.")
         return redirect(url_for("auth.account"), code=303)
-    return render_template("account.html", balance=database.review_balance(g.user["id"]), fields=FIELDS, chosen=g.user["review_fields"])
-
-
-@bp.post("/account/fields")
-@login_required
-def review_fields():
-    """Save the fields the signed-in member can review."""
-    database.update_review_fields(g.user["id"], chosen_fields(request.form))
-    flash("Your review fields were saved.")
-    return redirect(url_for("auth.account"), code=303)
+    return account_page()
 
 
 @bp.get("/")
@@ -181,3 +180,25 @@ def index():
     if g.user is None:
         return redirect(url_for("auth.login"))
     return redirect(url_for("resumes.feed"))
+
+
+@bp.post("/account/fields")
+@login_required
+def review_fields():
+    """Save the existing field preferences for the authenticated member."""
+    database.update_review_fields(g.user["id"], chosen_fields(request.form))
+    flash("Your review fields were saved.")
+    return redirect(url_for("auth.account"), code=303)
+
+
+@bp.post("/account/bio")
+@login_required
+def expertise_bio():
+    """Allow members to change only their own optional public expertise bio."""
+    bio = request.form.get("expertise_bio", "").strip()
+    if len(bio) > 500 or any(unicodedata.category(c).startswith("C") and c not in "\n\t\r" for c in bio):
+        return account_page(
+            bio_value=bio, error="Keep your expertise bio within 500 characters and remove unsupported control characters."), 400
+    database.update_expertise_bio(g.user["id"], bio)
+    flash("Your expertise bio was saved.")
+    return redirect(url_for("auth.account", _anchor="expertise"), code=303)
