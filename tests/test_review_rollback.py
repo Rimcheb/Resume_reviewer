@@ -1,5 +1,6 @@
 """Fail after SQL writes and check that a retry starts from the last good state."""
 
+import inspect
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -26,7 +27,8 @@ class ReviewRollbackTests(unittest.TestCase):
         self.owner = database.create_user("owner@example.test", "unused")["id"]
         self.reviewer = database.create_user("reviewer@example.test", "unused")["id"]
         self.resume = database.create_resume(self.owner, "Example", "Finance", "")["id"]
-        database.start_review(self.resume, self.reviewer, 1000)
+        self.started_at = 1000
+        database.start_review(self.resume, self.reviewer, self.started_at)
 
     @contextmanager
     def fail_commit(self):
@@ -46,8 +48,12 @@ class ReviewRollbackTests(unittest.TestCase):
         self.assertFalse(session.in_transaction())
 
     def post_review(self):
+        # Supply the seeded timer on builds that compare its exact start during the write.
+        timing = {"review_seconds": 300}
+        if "review_started_at" in inspect.signature(database.create_comment).parameters:
+            timing["review_started_at"] = self.started_at
         return database.create_comment(
-            self.resume, self.reviewer, "Explain your result.", review_seconds=300
+            self.resume, self.reviewer, "Explain your result.", **timing
         )["id"]
 
     def test_failed_review_keeps_timer_and_does_not_award_credit(self):
@@ -55,7 +61,7 @@ class ReviewRollbackTests(unittest.TestCase):
             self.post_review()
         self.assertEqual(database.list_comments(self.resume), [])
         self.assertEqual(database.review_balance(self.reviewer)["given"], 0)
-        self.assertEqual(database.get_review_start(self.resume, self.reviewer), 1000)
+        self.assertEqual(database.get_review_start(self.resume, self.reviewer), self.started_at)
 
         self.post_review()
         self.assertEqual(len(database.list_comments(self.resume)), 1)
