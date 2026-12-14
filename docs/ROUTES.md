@@ -21,6 +21,15 @@ helpers](../backend/permissions.py) and [revision rules](RESUME_REVISIONS.md).
 A revision must belong to the requested résumé and follows its current access
 rules, even when the text shown is older.
 
+On builds that include [#218](https://github.com/Rimcheb/Resume_reviewer/pull/218),
+two existing paths also handle passwords. Anyone can open `/login?reset=1`.
+Saving requires the registered address, a single-use operator code valid for 15
+minutes and a confirmed new password. Invalid addresses and codes get the same
+400 response. On `/account`, a signed-in member can submit
+`action=change_password` with their current password and a confirmed new one.
+Invalid input returns 400. Both forms require CSRF. Success ends existing
+sessions and redirects to login (303).
+
 | Service | Methods | Path | Purpose | Allowed | Denied or missing |
 |---|---|---|---|---|---|
 | Web | GET | `/` | Choose starting page | Anyone | 302 to login or Browse |
