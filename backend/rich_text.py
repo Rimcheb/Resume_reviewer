@@ -7,7 +7,7 @@ import unicodedata
 import nh3
 from markupsafe import Markup, escape
 
-from backend.resume_limits import RESUME_LIMIT as TEXT_LIMIT
+from backend import resume_limits
 
 HTML_LIMIT = 100000
 TAGS = {'p', 'br', 'strong', 'b', 'em', 'i', 'u', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'span'}
@@ -39,13 +39,18 @@ def formatted_lines(value):
     return html.unescape(re.sub(r"<[^>]+>", "", separated)).splitlines() or [""]
 
 
+def text_length_error():
+    """Describe the allowed visible length for plain and formatted résumés."""
+    return f'Enter resume text with 1 to {resume_limits.RESUME_LIMIT:,} characters.'
+
+
 def prepare_content(value, content_format):
     """Validate format/size and return a safe storage representation."""
     if content_format not in ('plain', 'html'):
         raise ValueError('Unsupported résumé format.')
     if content_format == 'plain':
-        if not value.strip() or len(value) > TEXT_LIMIT:
-            raise ValueError('Enter resume text with 1 to 20,000 characters.')
+        if not value.strip() or len(value) > resume_limits.RESUME_LIMIT:
+            raise ValueError(text_length_error())
         return value
     if len(value) > HTML_LIMIT:
         raise ValueError('Formatted résumé is too large.')
@@ -54,8 +59,8 @@ def prepare_content(value, content_format):
     parser.feed(cleaned)
     text = ''.join(parser.parts)
     meaningful = ''.join(c for c in text if not c.isspace() and not unicodedata.category(c).startswith('C'))
-    if not meaningful or len(text) > TEXT_LIMIT or len(cleaned) > HTML_LIMIT:
-        raise ValueError('Enter resume text with 1 to 20,000 characters.')
+    if not meaningful or len(text) > resume_limits.RESUME_LIMIT or len(cleaned) > HTML_LIMIT:
+        raise ValueError(text_length_error())
     return cleaned
 
 
