@@ -2,6 +2,13 @@
 from flask import current_app
 
 
+REVIEW_TIMER_NOT_READY = "review_timer_not_ready"
+
+
+class CommentRejected(Exception):
+    """The feedback service rejected the submitted comment fields."""
+
+
 def init_app(app):
     """Initialize the chosen backend once and keep it on this app."""
     backend = app.config["STORAGE_BACKEND"]

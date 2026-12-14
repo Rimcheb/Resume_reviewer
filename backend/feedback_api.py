@@ -228,8 +228,10 @@ def create_app(config=None):
         started = spent = None
         if resume["user_id"] != g.user["id"] and parent_id is None:
             started, spent = review_timing(resume_id)
-            if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+            if number is None or review_sections(content) is None:
                 abort(400)
+            if spent is None or spent < MIN_REVIEW_SECONDS:
+                return {"error": "Bad Request", "code": database.REVIEW_TIMER_NOT_READY}, 400
         comment = database.create_comment(
             resume_id, g.user["id"], content, spent, number, quote,
             revision_id=revision_id, parent_id=parent_id, review_started_at=started,

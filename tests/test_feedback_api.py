@@ -108,10 +108,20 @@ class FeedbackAPITests(unittest.TestCase):
         content, error = review_content(sections)
         self.assertIsNone(error)
         review = {'content': content, 'line_number': 1, 'line_text': resume['content']}
-        self.assertEqual(self.call('POST', path + '/comments', review, self.peer).status_code, 400)
+        comments_path = path + '/comments'
+        for draft, user in (({'content': ''}, self.owner), ({**review, 'content': 'Missing sections'}, self.peer),
+                            ({**review, 'line_text': 'Old line'}, self.peer)):
+            rejected = self.call('POST', comments_path, draft, user)
+            self.assertEqual((rejected.status_code, rejected.json), (400, {'error': 'Bad Request'}))
+            self.assertNotIn('Location', rejected.headers)
+        for started in (None, int(time.time()) - 60):
+            with patch('backend.feedback_api.database.get_review_start', return_value=started):
+                early = self.call('POST', comments_path, review, self.peer)
+            self.assertEqual(early.status_code, 400)
+            self.assertEqual(early.json['code'], 'review_timer_not_ready')
+            self.assertNotIn('Location', early.headers)
         with self.app.app_context():
             database.start_review(resume['id'], self.peer['id'], int(time.time()) - 325)
-        self.assertEqual(self.call('POST', path + '/comments', {**review, 'line_text': 'Old line'}, self.peer).status_code, 400)
         result = self.call('POST', path + '/comments', review, self.peer)
         self.assertEqual(result.status_code, 201)
         comment = result.json
