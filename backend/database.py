@@ -18,8 +18,15 @@ def get_user_by_email(email):
     return current_app.extensions["storage"].get_user_by_email(email)
 
 
+def valid_record_id(value):
+    """Record IDs are positive integers that fit in a signed 64-bit column."""
+    return type(value) is int and 1 <= value <= 2**63 - 1
+
+
 def get_user_by_id(user_id):
     """Find a user by their integer ID, or return None."""
+    if not valid_record_id(user_id):
+        return None
     return current_app.extensions["storage"].get_user_by_id(user_id)
 
 
@@ -48,6 +55,8 @@ def get_resume_by_token(share_token):
 
 def get_resume_by_id(resume_id):
     """Return a resume record, or None when it does not exist."""
+    if not valid_record_id(resume_id):
+        return None
     return current_app.extensions["feedback"].get_resume_by_id(resume_id)
 
 
@@ -72,6 +81,8 @@ def list_comments(resume_id):
 
 def get_comment_by_id(comment_id):
     """Return a plain comment record, or None if it does not exist."""
+    if not valid_record_id(comment_id):
+        return None
     return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
@@ -174,6 +185,8 @@ def get_current_revision(resume_id):
 
 def get_revision(resume_id, revision_id):
     """Return a historical snapshot scoped to the specified résumé."""
+    if not valid_record_id(resume_id) or not valid_record_id(revision_id):
+        return None
     return current_app.extensions["storage"].get_revision(resume_id, revision_id)
 
 
