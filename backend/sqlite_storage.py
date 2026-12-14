@@ -35,6 +35,13 @@ def configure_connection(connection, connection_record):
     connection.create_function("canonical_field", 1, normalize_field, deterministic=True)
 
 
+def enable_feedback_wal(connection, connection_record):
+    """Let the feedback service commit while the web request still reads SQLite."""
+    mode = connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    if mode.lower() != "wal":
+        raise RuntimeError("The separate feedback service needs SQLite WAL or PostgreSQL.")
+
+
 def begin_transaction(connection):
     """Start a real transaction, including for table creation and reads."""
     connection.exec_driver_sql("BEGIN")
@@ -88,6 +95,9 @@ def init_app(app):
     else:
         url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
         engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+        if app.config.get("FEEDBACK_API_URL"):
+            # Journal mode persists on the file. Set it before the first read transaction.
+            event.listen(engine, "first_connect", enable_feedback_wal)
         event.listen(engine, "connect", configure_connection)
         event.listen(engine, "begin", begin_transaction)
         app.cli.add_command(upgrade_db_command)

@@ -1,10 +1,8 @@
 """Run the private résumé review workflow through the actual feedback HTTP client."""
 
-from contextlib import closing
 import os
 from pathlib import Path
 import re
-import sqlite3
 import tempfile
 from threading import Thread
 from time import time
@@ -26,9 +24,6 @@ class FeedbackWorkflowTests(unittest.TestCase):
     def database_settings(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         path = Path(folder) / "workflow.sqlite"
-        # The request keeps a read connection open while the service commits its write.
-        with closing(sqlite3.connect(path)) as connection:
-            connection.execute("PRAGMA journal_mode = WAL")
         return {"DATABASE": str(path), "DATABASE_URL": None}
 
     def setUp(self):
