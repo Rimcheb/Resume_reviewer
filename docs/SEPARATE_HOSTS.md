@@ -67,7 +67,7 @@ starts. Stop if the candidate would require payment or broader permissions.
 
 ## Local verification
 
-Run `python -m unittest -v tests.test_host_entry tests.test_deployment_version tests.test_feedback_client tests.test_feedback_api`
+Run `python -m unittest discover -s tests -v -k test_host_entry -k test_deployment_version -k test_feedback_client -k test_feedback_api`
 from the root with requirements installed. These tests cover app selection,
 rejected configuration, authenticated operations and the unavailable-service
 message. A real hosted trial is still required before closing #134.
