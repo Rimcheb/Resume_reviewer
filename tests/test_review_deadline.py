@@ -77,7 +77,7 @@ class ReviewDeadlineTests(unittest.TestCase):
 
     def test_private_claim_follows_the_same_audience_as_the_resume(self):
         with self.app.app_context():
-            record = database.create_resume(self.owner, 'Private text', 'Research', '', share_token='review-invite')
+            record = database.create_resume(self.other, 'Private text', 'Research', '', share_token='review-invite')
         url = f"/resumes/{record['id']}/claim"
         self.assertEqual(self.client.post(url).status_code, 404)
         with self.app.app_context():
