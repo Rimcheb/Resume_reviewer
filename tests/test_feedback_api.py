@@ -45,6 +45,19 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
             self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
 
+    def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<p>Original</p>', content_format='html')
+        created = self.call('POST', '/api/resumes', dict(fields, share_token='private-link'))
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/resumes/{created.json["id"]}'
+        edited = self.call('PATCH', path, dict(fields, content='<p>Updated</p>'))
+        self.assertEqual(edited.status_code, 200)
+        saved = self.call('GET', path).json
+        self.assertEqual(saved['content'], '<p>Updated</p>')
+        self.assertEqual(saved['content_format'], 'html')
+        self.assertEqual(saved['share_token'], 'private-link')
+
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
         path = f'/api/resumes/{record["id"]}'

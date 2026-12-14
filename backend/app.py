@@ -1,13 +1,15 @@
 """Create the web app and connect its small components."""
 
 import os
+import re
 from datetime import datetime
-from flask import Flask, abort, render_template, request
+from flask import Flask, abort, current_app, jsonify, render_template, request
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from backend.feedback_client import FeedbackUnavailable
 
 from backend import auth, comments, database, resumes, ratings, sqlite_storage
+from backend.rich_text import render_content
 
 
 def csrf_error(error):
@@ -15,7 +17,7 @@ def csrf_error(error):
     return render_template("error.html", message="Please reload the form and try again."), 400
 
 
-UPLOAD_ENDPOINTS = ("resumes.create", "resumes.edit", "resumes.import_file")
+UPLOAD_ENDPOINTS = ("resumes.create", "resumes.edit", "resumes.import_file", "resumes.preview")
 
 
 def allow_uploads():
@@ -52,6 +54,16 @@ def health():
     return {"status": "ok"}
 
 
+def version():
+    """Identify the deployed code without needing a working database."""
+    commit = current_app.config.get("APP_COMMIT_SHA") or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        commit = "unknown"
+    response = jsonify(commit=commit)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def ready():
     """Tell the host whether storage is ready without revealing connection details."""
     if database.is_ready():
@@ -78,6 +90,7 @@ def create_app(config=None):
     )
     application.config.update(
         DATABASE_URL=os.getenv("DATABASE_URL"),
+        APP_COMMIT_SHA=os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA"),
         FEEDBACK_API_URL=os.getenv("FEEDBACK_API_URL"),
         FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"),
         SECRET_KEY=os.getenv("SECRET_KEY"),
@@ -86,6 +99,7 @@ def create_app(config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "true") != "false",
         MAX_CONTENT_LENGTH=256 * 1024,
+        RICH_TEXT_ENABLED=False,
     )
     if config is not None:
         application.config.update(config)
@@ -94,6 +108,7 @@ def create_app(config=None):
         raise RuntimeError("Set SECRET_KEY before starting the app.")
 
     application.add_template_filter(readable_date, "readable_date")
+    application.add_template_filter(render_content, "resume_content")
     if os.getenv("VERCEL") and not application.config["DATABASE_URL"]:
         raise RuntimeError("Set DATABASE_URL to a persistent Postgres database on Vercel.")
 
@@ -109,4 +124,5 @@ def create_app(config=None):
     application.register_blueprint(ratings.bp)
     application.add_url_rule("/health", view_func=health)
     application.add_url_rule("/ready", view_func=ready)
+    application.add_url_rule("/version", view_func=version)
     return application
