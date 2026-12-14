@@ -42,7 +42,7 @@ def review_seconds(started_at, now):
 def review_wait_error(spent):
     """Return an explanation when a peer review cannot be posted yet."""
     if spent is None:
-        return "Open the resume page and read it before posting a review."
+        return "Your review may already be posted. Check the résumé page."
     if spent < MIN_REVIEW_SECONDS:
         minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
         return (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "

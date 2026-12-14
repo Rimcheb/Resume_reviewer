@@ -364,9 +364,11 @@ class FeedbackAPITests(unittest.TestCase):
         with patch('backend.database.get_review_start', return_value=started - 60):
             conflict = self.call('POST', path, review_fields, self.peer)
         self.assertEqual(conflict.status_code, 409)
+        self.assertNotIn("Location", conflict.headers)
 
         review = self.call('POST', path, review_fields, self.peer)
         self.assertEqual(review.status_code, 201)
+        self.assertEqual(review.location, f'/api/comments/{review.json["id"]}')
         self.assertEqual(review.json['revision_id'], viewed)
         self.assertEqual(review.json['line_text'], resume['content'])
         with self.app.app_context():

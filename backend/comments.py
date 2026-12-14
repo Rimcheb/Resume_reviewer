@@ -122,7 +122,7 @@ def create(resume_id):
             if database.get_resume_by_id(resume_id) is None:
                 abort(404)
             spent = None
-            error = "The review timer changed. Check the timer on the resume, then return to this draft."
+            error = review_wait_error(spent)
     reopen_resume = reopen_resume or (is_review and spent is None)
     # Keep the draft and any still-active countdown.
     return render_template("comment_form.html", resume=resume, content=content or "",

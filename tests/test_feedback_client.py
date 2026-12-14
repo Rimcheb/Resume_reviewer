@@ -151,6 +151,6 @@ class FeedbackClientTests(unittest.TestCase):
                                                  self.comment_error(status, body), io.BytesIO(json.dumps(resume).encode()))
                 self.assertEqual(response.status_code, 400)
                 self.assertIn(draft['clarity'], response.text)
-                self.assertIn('The review timer changed.', response.text)
+                self.assertIn('Your review may already be posted.', response.text)
                 self.assertIn('target="_blank" rel="noopener">Open the resume in a new tab', response.text)
                 self.assertNotIn('id="review-timer"', response.text)
