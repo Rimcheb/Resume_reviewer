@@ -99,6 +99,7 @@ jobs:
         if: hashFiles('compose.yaml') == ''
         run: docker build --tag resume-reviewer:ci .
       - name: Boot the Compose stack and check readiness
+        id: compose_startup
         if: hashFiles('compose.yaml') != ''
         run: |
           set -euo pipefail
@@ -109,6 +110,7 @@ jobs:
           docker compose up -d --wait
           curl --fail --silent --show-error http://127.0.0.1:5001/ready
       - name: Verify restart, a second web instance and recovery on manual runs
+        id: compose_recovery
         if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
         run: |
           set -euo pipefail
@@ -128,3 +130,26 @@ jobs:
           docker compose -p recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
           APP_PORT=5002 docker compose -p recovery up -d --build --wait
           python3 scripts/check_services.py verify --url http://localhost:5002 --state "$RUNNER_TEMP/demo.json"
+      - name: Summarize Compose failures
+        if: >-
+          failure() && (steps.compose_startup.outcome == 'failure' ||
+          steps.compose_recovery.outcome == 'failure')
+        run: |
+          set -uo pipefail
+          compose_diagnostics() {
+            docker compose "$@" ps --all --format 'table {{.Name}}\t{{.Status}}' 2>/dev/null || true
+            # Keep service names and fixed status messages. Raw lines can contain request paths or SQL data.
+            docker compose "$@" logs --tail=100 --no-color 2>/dev/null | awk '
+              $1 ~ /^(db|feedback|web)-[0-9]+$/ || $1 == "resume-two-web-extra" {
+                if (/database system is ready to accept connections/) print $1, "Postgres accepting connections"
+                else if (/Serving on http/) print $1, "HTTP server listening"
+                else if (/password authentication failed/) print $1, "Database authentication failed"
+                else if (/ (ERROR|FATAL|PANIC): / || /Traceback \(most recent call last\):/) print $1, "Service error"
+                else if ($(NF - 1) == "->" && $NF ~ /^[1-5][0-9][0-9]$/) print $1, "HTTP", $NF
+              }
+            ' || true
+          }
+          echo "Application project"
+          compose_diagnostics
+          echo "Recovery project"
+          compose_diagnostics -p recovery
