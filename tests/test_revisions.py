@@ -60,7 +60,8 @@ class RevisionTests(unittest.TestCase):
                    'top_changes': 'Add a date'}
         with self.app.app_context():
             started = database.get_review_start(self.resume['id'], self.peer['id'])
-        with patch('backend.review_rules.time.time', return_value=started + 600):
+        with patch('backend.comments.time') as clock:
+            clock.time.return_value = started + 600
             retry = peer.post(url + '/comments', data={**answers, 'top_changes': ''})
             self.assertEqual(retry.status_code, 400)
             retry_page = retry.get_data(as_text=True)

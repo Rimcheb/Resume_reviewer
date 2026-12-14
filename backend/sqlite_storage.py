@@ -290,7 +290,7 @@ def comment_data(comment):
 
 
 def lock_postgres_review_resume(db, resume_id):
-    """Lock the parent on Postgres and detect a concurrent deletion."""
+    """Lock the parent on Postgres and report whether it still exists."""
     if db.get_bind().dialect.name != "postgresql":
         return True
     query = select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True)
