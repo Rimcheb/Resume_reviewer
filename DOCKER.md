@@ -8,6 +8,13 @@ The class demo uses the existing Flask/Python code in three cooperating services
 | `feedback` | JSON API for resumes, comments, helpfulness ratings and ownership checks | Postgres |
 | `db` | Postgres 17 and a persistent named volume | Internal Docker network only |
 
+The Compose stack uses PostgreSQL. For a local test with separate web and
+feedback processes on the same machine, both must use the same SQLite file.
+When `FEEDBACK_API_URL` is set, the web app enables write-ahead logging on
+its first SQLite connection. This lets the service finish a write while the
+web request still reads the account. Keep the database on a local disk and
+use the app's backup command to include committed changes.
+
 The browser only connects to `web`. `feedback` is a separate Flask process with
 its own routes and no login pages. It checks a private service key and the user
 identity supplied by the authenticated web service, then repeats validation and
@@ -17,6 +24,10 @@ this is a service split, not a separate database per service. No new frontend
 framework, message broker or Kubernetes is involved.
 
 ## First run
+
+For a teammate checking the instructions from a fresh checkout, use the
+[setup and recovery handoff](docs/TESTING_HANDOFF.md). Record the commit and
+results there or on issue #150 so we know someone else could repeat the steps.
 
 Start Docker Desktop. From the repository root:
 
@@ -104,7 +115,7 @@ keeps the original database intact:
 ```sh
 docker compose -p resume-services-recovery up -d --wait db
 docker compose -p resume-services-recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < backups/before-recovery.dump
-docker compose -p resume-services-recovery run --rm --no-deps web python -m flask --app app upgrade-postgres
+docker compose -p resume-services-recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
 APP_PORT=5002 docker compose -p resume-services-recovery up -d --wait
 ```
 

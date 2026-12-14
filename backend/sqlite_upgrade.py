@@ -1,5 +1,7 @@
 """Back up and upgrade an existing SQLite database without replacing its rows."""
 
+from contextlib import closing
+import os
 from pathlib import Path
 import sqlite3
 
@@ -12,19 +14,21 @@ from sqlalchemy.schema import CreateColumn
 
 from backend.models import Base
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 7
 
 
 def backup_database(connection, backup_path):
     """Save the database to a new file; never overwrite an earlier backup."""
-    with Path(backup_path).open("xb"):
-        pass
-    source = connection.connection.driver_connection
-    backup = sqlite3.connect(backup_path)
+    destination = Path(backup_path)
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        source.backup(backup)
-    finally:
-        backup.close()
+        os.close(descriptor)
+        source = connection.connection.driver_connection
+        with closing(sqlite3.connect(destination)) as backup:
+            source.backup(backup)
+    except (OSError, sqlite3.Error):
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def existing_tables(connection):
@@ -62,14 +66,18 @@ def add_missing_schema(connection, tables, columns, indexes):
     """Apply additive model changes and preserve existing review credits."""
     # create_all cannot add columns to existing tables, so ALTER adds each one from
     # its model definition. A new NOT NULL column therefore needs a server_default.
+    Base.metadata.create_all(connection)  # create referenced tables before adding foreign keys
     for column in columns:
-        definition = CreateColumn(column).compile(dialect=connection.dialect)
+        definition = str(CreateColumn(column).compile(dialect=connection.dialect))
+        for foreign_key in column.foreign_keys:
+            target = foreign_key.column
+            definition += f" REFERENCES {target.table.name}({target.name})"
         connection.exec_driver_sql(f"ALTER TABLE {column.table.name} ADD COLUMN {definition}")
-    Base.metadata.create_all(connection)  # new tables, with their indexes
     if "review_credits" not in tables:  # existing peer reviews earn their credit
         connection.exec_driver_sql(
             "INSERT INTO review_credits (reviewer_id, resume_id) SELECT DISTINCT c.author_id, c.resume_id"
             " FROM comments c JOIN resumes r ON r.id = c.resume_id WHERE c.author_id != r.user_id"
+            " AND c.is_deleted = 0 AND c.parent_id IS NULL"
         )
     if any(column.name == "resumes_posted" for column in columns):  # start from what exists now
         connection.exec_driver_sql(
@@ -77,6 +85,13 @@ def add_missing_schema(connection, tables, columns, indexes):
         )
     for index in indexes:
         index.create(connection)
+    # Only the current version is known for older résumés.
+    connection.exec_driver_sql("""
+        INSERT INTO resume_revisions (resume_id, content, content_format, target_field, feedback_request)
+        SELECT r.id, r.content, r.content_format, r.target_field, r.feedback_request
+        FROM resumes AS r
+        WHERE NOT EXISTS (SELECT 1 FROM resume_revisions AS v WHERE v.resume_id = r.id)
+    """)
 
 
 @click.command("upgrade-postgres")
@@ -113,7 +128,6 @@ def upgrade_db(backup_path):
             return False
 
         backup_database(connection, backup_path)
-
         add_missing_schema(connection, tables, columns, indexes)
         connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
     return True
