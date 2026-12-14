@@ -28,9 +28,17 @@ class ReviewCreditTests(unittest.TestCase):
         return database.review_balance(self.me)
 
     def test_deleting_my_resume_does_not_free_a_post(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        self.assertIn('You can post 1 more resume.', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 200)
+
         mine = database.create_resume(self.me, 'Mine', 'Research', '')['id']
         database.delete_resume(mine)
         self.assertEqual(self.balance(), {'given': 0, 'posted': 1})
+        self.assertNotIn('more resume', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 403)
 
     def test_withdrawing_every_comment_removes_the_credit_owner_deleting_keeps_it(self):
         theirs = database.create_resume(self.peer, 'Theirs', 'Research', '')['id']
@@ -80,6 +88,21 @@ class ReviewCreditTests(unittest.TestCase):
         self.assertEqual(database.review_balance(self.peer), {'given': 0, 'posted': 1})
         database.delete_resume(theirs)                            # owner deletes: credit stays
         self.assertEqual(self.balance()['given'], 1)
+
+
+class AccountWordingTests(unittest.TestCase):
+    """The exchange is review-for-review; the account page must never read like a paywall."""
+    setUp = ReviewCreditTests.setUp
+
+    def test_account_page_explains_the_exchange_without_payment_words(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        page = client.get('/account').get_data(as_text=True)
+        self.assertIn('You can post your first resume right away', page)
+        self.assertIn('never asks for payment', page)
+        for word in ('is free', 'fee ', 'price', 'pay now'):
+            self.assertNotIn(word, page.lower())
 
 
 if __name__ == '__main__':

@@ -44,7 +44,7 @@ class FieldTests(unittest.TestCase):
             self.assertEqual(database.get_resume_by_id(1)['target_field'], 'SWE')
 
     def test_submission_normalizes_alias_and_rejects_unknown(self):
-        with self.app.app_context():  # a new member: their first resume is free (review exchange)
+        with self.app.app_context():  # a new member can post their first resume right away (review exchange)
             newcomer = database.create_user('new@example.com', 'unused')
         with self.client.session_transaction() as session:
             session['user_id'] = newcomer['id']
