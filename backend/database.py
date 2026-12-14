@@ -38,11 +38,10 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain", free_posts=None):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
     """Save a resume, or return None when the requested posting allowance is used up."""
-    options = {} if free_posts is None else {"free_posts": free_posts}
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request, share_token, content_format=content_format, **options
+        user_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
 
 

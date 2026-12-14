@@ -12,6 +12,7 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
+from backend import review_credits
 from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ResumeRevision, ReviewCredit, ReviewStart, User
 from backend.sqlite_upgrade import (
@@ -189,20 +190,19 @@ def resume_data(resume, has_peer_feedback=False):
     }
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain", free_posts=None):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
     """Consume an available post and insert the resume in the same transaction."""
     db = get_db()
     # Deleting a resume never returns a post to the allowance.
     spend_post = update(User).where(User.id == user_id).values(resumes_posted=User.resumes_posted + 1)
-    if free_posts is not None:
-        spend_post = spend_post.where(User.resumes_posted < free_posts + review_credit_count(user_id))
+    spend_post = spend_post.where(User.resumes_posted < review_credits.FREE_POSTS + review_credit_count(user_id))
     try:
-        if free_posts is not None and db.get_bind().dialect.name == "sqlite":
+        if db.get_bind().dialect.name == "sqlite":
             # End the route's read transaction before making the conditional update the first write.
             # Two SQLite read transactions cannot both upgrade their locks to write.
             db.rollback()
         result = db.execute(spend_post.execution_options(synchronize_session=False))
-        if free_posts is not None and result.rowcount == 0:
+        if result.rowcount == 0:
             db.rollback()
             return None
         resume = Resume(user_id=user_id, content=content, target_field=target_field,

@@ -48,9 +48,18 @@ class ResumeQuotaTests(unittest.TestCase):
             with client.session_transaction() as session:
                 session["user_id"] = self.user_id
             response = client.post("/resumes", data={
-                "resume": content, "target_field": "Research", "feedback_request": "Check clarity."
+                "resume": content, "target_field": "Research", "feedback_request": "Check clarity.",
+                "private": "1", "input_mode": "paste",
             })
+            if response.status_code == 403:
+                page = response.get_data(as_text=True)
+                self.assertIn(content, page)
+                self.assertIn("Check clarity.", page)
+                self.assertIn('<option selected>Research</option>', page)
+                self.assertIn('name="private" value="1" checked', page)
+                self.assertIn("Review someone", page)
             with client.session_transaction() as session:
+                self.assertNotIn(content, str(dict(session)))
                 return response.status_code, dict(session)
 
         with patch.object(resumes, "resumes_allowed", side_effect=wait_after_read):
@@ -69,7 +78,7 @@ class ResumeQuotaTests(unittest.TestCase):
     def test_failed_insert_does_not_spend_allowance(self):
         with self.app.app_context():
             with self.assertRaises(IntegrityError):
-                database.create_resume(self.user_id, " ", "Research", "", free_posts=resumes.FREE_POSTS)
+                database.create_resume(self.user_id, " ", "Research", "")
             self.assertEqual(database.review_balance(self.user_id), {"given": 0, "posted": 0})
             self.assertEqual(database.list_resumes(user_id=self.user_id), [])
 
@@ -80,4 +89,12 @@ class ResumeQuotaTests(unittest.TestCase):
             headers = {"Authorization": "Bearer quota-test-key", "X-User-ID": str(self.user_id)}
             fields = {"content": "My resume", "target_field": "Research", "feedback_request": "Check clarity."}
             self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 201)
-            self.assertEqual(client.post("/api/resumes", json=fields, headers=headers).status_code, 403)
+            denied = client.post("/api/resumes", json=fields, headers=headers)
+            self.assertEqual(denied.status_code, 403)
+            self.assertNotIn("Location", denied.headers)
+
+    def test_storage_always_enforces_the_shared_allowance(self):
+        with self.app.app_context(), patch("backend.review_credits.FREE_POSTS", 2):
+            for text in ("First", "Second"):
+                self.assertIsNotNone(database.create_resume(self.user_id, text, "Research", ""))
+            self.assertIsNone(database.create_resume(self.user_id, "Third", "Research", ""))

@@ -138,6 +138,7 @@ class PrivateShareTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_comment_by_id(comment_id))
 
+    @patch("backend.review_credits.FREE_POSTS", 2)
     def test_notices_name_the_real_audience(self):
         client = self.as_owner()
         detail = client.get(f'/resumes/{self.resume}').get_data(as_text=True)

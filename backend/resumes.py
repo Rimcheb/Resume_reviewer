@@ -18,7 +18,7 @@ from backend.models import FIELDS
 from backend.resume_limits import RESUME_LIMIT
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
-from backend.review_credits import FREE_POSTS, remaining_posts
+from backend.review_credits import remaining_posts
 from backend.rich_text import HTML_LIMIT, prepare_content, redact_formatted
 
 bp = Blueprint("resumes", __name__)
@@ -135,10 +135,11 @@ def create():
         return submission_form(content, target_field, feedback_request, error, content_format=content_format), 400
     resume = database.create_resume(
         g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
-        share_token=chosen_share_token(), content_format=content_format, free_posts=FREE_POSTS,
+        share_token=chosen_share_token(), content_format=content_format,
     )
     if resume is None:
-        return render_template("error.html", message=NEED_REVIEW), 403
+        return submission_form(content, target_field, feedback_request, NEED_REVIEW,
+                               content_format=content_format, input_mode="paste"), 403
     session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 

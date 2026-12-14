@@ -1,6 +1,7 @@
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app_fixtures import create_test_app
@@ -8,6 +9,7 @@ from backend import database, sqlite_storage
 
 
 class ReviewerFieldTests(unittest.TestCase):
+    @patch("backend.review_credits.FREE_POSTS", 10)
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
