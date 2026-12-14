@@ -4,7 +4,7 @@ import hmac
 import logging
 import os
 
-from flask import Flask, abort, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
@@ -119,7 +119,12 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def http_error(error):
-        return {"error": error.name}, error.code
+        response = error.get_response()
+        response.set_data(app.json.dumps({"error": error.name}))
+        response.mimetype = "application/json"
+        if error.code == 401:
+            response.headers["WWW-Authenticate"] = 'Bearer realm="feedback"'
+        return response
 
     @app.errorhandler(SQLAlchemyError)
     def storage_error(error):
@@ -140,7 +145,9 @@ def create_app(config=None):
             content, field, feedback, content_format, privacy = resume_fields()
             if resumes_allowed(g.user["id"]) == 0:
                 abort(403)
-            return jsonify(database.create_resume(g.user["id"], content, field, feedback, content_format=content_format, **privacy)), 201
+            created = database.create_resume(g.user["id"], content, field, feedback,
+                                             content_format=content_format, **privacy)
+            return jsonify(created), 201, {"Location": url_for("resume", resume_id=created["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -223,7 +230,9 @@ def create_app(config=None):
             spent = review_seconds(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote, revision_id=revision_id, parent_id=parent_id)), 201
+        created = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
+                                          revision_id=revision_id, parent_id=parent_id)
+        return jsonify(created), 201, {"Location": url_for("comment", comment_id=created["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
