@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ResumeRevision, ReviewCredit, ReviewStart, User
-from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command, upgrade_postgres_command
+from backend.sqlite_upgrade import (
+    SCHEMA_VERSION, backup_db_command, postgres_timestamp_upgrades, upgrade_db_command, upgrade_postgres_command,
+)
 
 
 def insert(model):
@@ -617,6 +619,8 @@ def is_ready():
                 return False
             for table in Base.metadata.sorted_tables:
                 connection.execute(select(table).limit(0))
+            if not sqlite and postgres_timestamp_upgrades(connection):
+                return False
     except SQLAlchemyError:
         return False
     return True
@@ -653,7 +657,7 @@ def revision_data(revision):
         "id": revision.id, "resume_id": revision.resume_id,
         "content": revision.content, "content_format": revision.content_format,
         "target_field": revision.target_field, "feedback_request": revision.feedback_request,
-        "created_at": revision.created_at,
+        "created_at": utc_timestamp(revision.created_at),
     }
 
 

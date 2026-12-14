@@ -71,12 +71,18 @@ class ReviewTimerTests(unittest.TestCase):
             client = self.app.test_client()
             with client.session_transaction() as session:
                 session["user_id"] = self.peer
-            return client.post(f"/resumes/{self.resume}/comments", data={**ANSWERS, "line": "1"}).status_code
+            return client.post(f"/resumes/{self.resume}/comments", data={**ANSWERS, "line": "1"})
 
         with mock.patch.object(comments, "review_timing", side_effect=wait_after_read):
             with ThreadPoolExecutor(max_workers=2) as executor:
-                statuses = list(executor.map(submit, range(2)))
-        self.assertEqual(sorted(statuses), [303, 400])
+                responses = sorted(executor.map(submit, range(2)), key=lambda response: response.status_code)
+        self.assertEqual([response.status_code for response in responses], [303, 400])
+        duplicate = submit(None)
+        self.assertEqual(duplicate.status_code, 400)
+        for response in (responses[1], duplicate):
+            page = response.get_data(as_text=True)
+            self.assertIn("Your review may already be posted. Check the résumé page.", page)
+            self.assertIn(ANSWERS["clarity"], page)
         self.assertEqual(len(self.comments()), 1)
         with self.app.app_context():
             self.assertEqual(database.review_balance(self.peer)["given"], 1)

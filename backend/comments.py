@@ -14,6 +14,7 @@ from backend.permissions import can_view, require_owner, require_viewer
 bp = Blueprint("comments", __name__)
 COMMENT_LIMIT = 5000
 SECTION_LIMIT = 1200  # four sections plus labels stay under COMMENT_LIMIT
+MISSING_REVIEW_TIMER = "Your review may already be posted. Check the résumé page."
 
 # The review template from the survey: (form name, label, hint).
 SECTIONS = (
@@ -159,7 +160,7 @@ def create(resume_id):
     error = error or line_problem
     if error is None and is_review:
         if spent is None:
-            error = "Open the resume page and read it before posting a review."
+            error = MISSING_REVIEW_TIMER
         elif spent < MIN_REVIEW_SECONDS:
             minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
@@ -174,8 +175,7 @@ def create(resume_id):
         if comment is not None:
             return redirect(url_for("resumes.detail", resume_id=resume_id,
                                     _anchor=f"comment-{comment['id']}"), code=303)
-        error = ("Open the resume page again to start a new review." if is_review
-                 else "The comment could not be saved. Try again.")
+        error = MISSING_REVIEW_TIMER if is_review else "The comment could not be saved. Try again."
         spent = None
     # Keep the draft, its context, and any still-active countdown.
     return render_template("comment_form.html", resume=resume, content=content or "",
