@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from flask import abort, g, session
 from werkzeug.exceptions import BadRequest, Forbidden
 
-from backend.database import CommentRejected
+from backend.database import REVIEW_TIMER_NOT_READY, CommentRejected
 
 
 class FeedbackUnavailable(Exception):
@@ -16,12 +16,12 @@ class FeedbackUnavailable(Exception):
 
 
 def _review_timer_rejected(error):
-    """Recognize the API's timer-specific validation response."""
+    """Recognize the feedback API's timer-specific validation error."""
     try:
         payload = json.load(error)
     except (OSError, ValueError):
         return False
-    return isinstance(payload, dict) and payload.get("code") == "review_timer_not_ready"
+    return isinstance(payload, dict) and payload.get("code") == REVIEW_TIMER_NOT_READY
 
 
 class FeedbackClient:

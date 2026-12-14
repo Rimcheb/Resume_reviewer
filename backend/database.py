@@ -2,6 +2,9 @@
 from flask import current_app
 
 
+REVIEW_TIMER_NOT_READY = "review_timer_not_ready"
+
+
 class CommentRejected(Exception):
     """The feedback service rejected the submitted comment fields."""
 

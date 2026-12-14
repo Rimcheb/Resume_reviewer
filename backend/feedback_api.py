@@ -240,7 +240,7 @@ def create_app(config=None):
             if number is None or not is_valid_structured_review(content):
                 abort(400)
             if review_wait_error(spent):
-                return {"error": "Bad Request", "code": "review_timer_not_ready"}, 400
+                return {"error": "Bad Request", "code": database.REVIEW_TIMER_NOT_READY}, 400
         comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
                                           review_started_at=started, revision_id=revision_id, parent_id=parent_id)
         if comment is None:

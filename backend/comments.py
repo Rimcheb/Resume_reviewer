@@ -110,7 +110,8 @@ def create(resume_id):
                 if current_resume is None:
                     abort(404)
                 require_viewer(current_resume)
-                if resume_version(current_resume) != resume_version(resume):
+                current_lines = resume_lines(current_resume)
+                if line_number > len(current_lines) or current_lines[line_number - 1] != line_text:
                     line = ""
                     reopen_resume = True
                     error = "The resume changed while you were posting. Check it and choose the line again."
@@ -122,7 +123,7 @@ def create(resume_id):
             if database.get_resume_by_id(resume_id) is None:
                 abort(404)
             spent = None
-            error = review_wait_error(spent)
+            error = review_wait_error(spent) if is_review else "The comment could not be saved. Try again."
     reopen_resume = reopen_resume or (is_review and spent is None)
     # Keep the draft and any still-active countdown.
     return render_template("comment_form.html", resume=resume, content=content or "",
