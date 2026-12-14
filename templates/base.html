@@ -7,9 +7,10 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+    <script src="{{ url_for('static', filename='resume_draft.js') }}" defer></script>
     {% block head %}{% endblock %}
 </head>
-<body>
+<body data-draft-owner="{{ g.user.id if g.user else '' }}"{% if just_submitted %} data-submitted{% endif %}>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="app-header">
         <div class="container app-bar">

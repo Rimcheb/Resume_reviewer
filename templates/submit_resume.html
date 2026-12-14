@@ -31,7 +31,9 @@
 </section>
 {% endif %}
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
+{% if not resume %}<p id="draft-note" class="note" role="status" hidden></p>{% endif %}
 <form class="card editor after-card" method="post" enctype="multipart/form-data"
+      {% if not resume %}data-new-resume="{{ 'restore' if request.method == 'GET' else 'response' }}" autocomplete="off"{% endif %}
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
     <input type="hidden" name="content_format" value="{{ content_format }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

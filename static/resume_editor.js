@@ -18,6 +18,12 @@ function initializeResumeEditor(container) {
     editor.root.setAttribute("aria-describedby", "resume-note");
     loadResume(editor, resume.value, format.value);
     editor.history.clear();
+    if (form.hasAttribute("data-new-resume")) {
+        editor.on("text-change", () => {
+            prepareResumeSubmission(editor, resume, format);
+            resume.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+    }
     form.addEventListener("submit", () => prepareResumeSubmission(editor, resume, format));
     resume.hidden = true;
     container.hidden = false;
