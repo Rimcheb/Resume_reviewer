@@ -92,8 +92,8 @@ def review_sections(content):
     section_ends = heading_lines[1:] + [len(lines)]
 
     answers = {}
-    for (field, label, _), start, end in zip(SECTIONS, heading_lines, section_ends):
-        if lines[start] != f"{label}:":
+    for (field, _, _), heading, start, end in zip(SECTIONS, HEADINGS, heading_lines, section_ends):
+        if lines[start] != heading:
             return None
         answer = "\n".join(lines[start + 1:end]).strip()
         if not answer:
