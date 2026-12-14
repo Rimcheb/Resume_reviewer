@@ -36,6 +36,14 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(result.status_code, 201)
         return result.json
 
+    def review_text(self, clarity='Explain the outcome.'):
+        content, error = review_content(dict(
+            clarity=clarity, formatting='Use headings.',
+            role_fit='Name the role.', top_changes='Show a project.',
+        ))
+        self.assertIsNone(error)
+        return content
+
     def test_authentication_required_even_with_a_forged_user_header(self):
         self.assertEqual(self.client.get('/health').status_code, 200)
         self.assertEqual(self.client.get('/ready').status_code, 200)
@@ -44,6 +52,19 @@ class FeedbackAPITests(unittest.TestCase):
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': '99999'},
                         {'Authorization': 'Bearer test-internal-key', 'X-User-ID': 'not-a-number'}):
             self.assertEqual(self.client.get('/api/resumes', headers=headers).status_code, 401)
+
+    def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<p>Original</p>', content_format='html')
+        created = self.call('POST', '/api/resumes', dict(fields, share_token='private-link'))
+        self.assertEqual(created.status_code, 201)
+        path = f'/api/resumes/{created.json["id"]}'
+        edited = self.call('PATCH', path, dict(fields, content='<p>Updated</p>'))
+        self.assertEqual(edited.status_code, 200)
+        saved = self.call('GET', path).json
+        self.assertEqual(saved['content'], '<p>Updated</p>')
+        self.assertEqual(saved['content_format'], 'html')
+        self.assertEqual(saved['share_token'], 'private-link')
 
     def test_resume_permissions_validation_and_pagination(self):
         record = self.resume()
@@ -80,9 +101,7 @@ class FeedbackAPITests(unittest.TestCase):
     def test_comments_ratings_names_and_deletion(self):
         resume = self.resume()
         path = f'/api/resumes/{resume["id"]}'
-        sections = dict(clarity='Explain the outcome.', formatting='Use headings.', role_fit='Name the role.', top_changes='Show a project.')
-        content, error = review_content(sections)
-        self.assertIsNone(error)
+        content = self.review_text()
         review = {'content': content, 'line_number': 1, 'line_text': resume['content']}
         self.assertEqual(self.call('POST', path + '/comments', review, self.peer).status_code, 400)
         with self.app.app_context():
@@ -120,13 +139,106 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('DELETE', path).status_code, 200)
         self.assertEqual(self.call('GET', path).status_code, 404)
 
+    def test_review_creation_checks_section_limits_before_spending_timer(self):
+        resume = self.resume()
+        resume_id, peer_id = resume['id'], self.peer['id']
+        path = f'/api/resumes/{resume_id}/comments'
+        answer = 'x' * 1200
+        content = self.review_text(answer)
+        review = {'content': content, 'line_number': 1, 'line_text': resume['content']}
+        invalid_content = (
+            content.replace(answer, answer + 'x', 1),
+            content.replace(answer, 'Look here.\n Formatting: \nAdd context.', 1),
+        )
+        started = int(time.time()) - 325
+        with self.app.app_context():
+            database.start_review(resume_id, peer_id, started)
+
+        for invalid in invalid_content:
+            result = self.call('POST', path, {**review, 'content': invalid}, self.peer)
+            self.assertEqual(result.status_code, 400)
+            self.assertEqual(self.call('GET', path, user=self.peer).json, [])
+            with self.app.app_context():
+                self.assertEqual(database.get_review_start(resume_id, peer_id), started)
+
+        accepted = self.call('POST', path, review, self.peer)
+        self.assertEqual(accepted.status_code, 201)
+        self.assertEqual(accepted.json['content'], content)
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(resume_id, peer_id))
+
+    def test_review_edit_checks_section_limits_without_reclassifying_saved_review(self):
+        resume = self.resume()
+        answer = 'x' * 1200
+        content = self.review_text(answer)
+        legacy_content = content.replace(answer, 'z' * 1201, 1)
+        with self.app.app_context():
+            comment = database.create_comment(resume['id'], self.peer['id'], legacy_content)
+        path = f'/api/comments/{comment["id"]}'
+
+        invalid_content = (
+            content.replace(answer, answer + 'x', 1),
+            content.replace(answer, 'Look here.\n Formatting: \nAdd context.', 1),
+            'A plain-text edit would change the saved review format.',
+        )
+        for invalid in invalid_content:
+            result = self.call('PATCH', path, {'content': invalid}, self.peer)
+            self.assertEqual(result.status_code, 400)
+            self.assertEqual(self.call('GET', path).json['content'], legacy_content)
+
+        accepted = self.call('PATCH', path, {'content': content}, self.peer)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(self.call('GET', path).json['content'], content)
+
+    def test_legacy_plain_text_peer_comment_remains_editable(self):
+        resume = self.resume()
+        with self.app.app_context():
+            comment = database.create_comment(resume['id'], self.peer['id'], 'Legacy peer feedback.')
+        path = f'/api/comments/{comment["id"]}'
+        content = 'x' * 1201
+        result = self.call('PATCH', path, {'content': content}, self.peer)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.call('GET', path).json['content'], content)
+
+    def test_review_shaped_replies_keep_the_original_rich_text_revision_on_edit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        fields = dict(self.fields, content='<h2>Projects</h2><p><strong>Built</strong> a scheduler.</p>',
+                      content_format='html')
+        created = self.call('POST', '/api/resumes', fields)
+        self.assertEqual(created.status_code, 201)
+        resume_id = created.json['id']
+        resume_path = f'/api/resumes/{resume_id}'
+        comments_path = resume_path + '/comments'
+        with self.app.app_context():
+            original = database.get_current_revision(resume_id)['id']
+        parent = self.call('POST', comments_path, {'content': 'Original note.', 'revision_id': original})
+        self.assertEqual(parent.status_code, 201)
+
+        changed = self.call('PATCH', resume_path, dict(fields, content='<p>A different résumé.</p>'))
+        self.assertEqual(changed.status_code, 200)
+        with self.app.app_context():
+            current = database.get_current_revision(resume_id)['id']
+        self.assertNotEqual(current, original)
+        parent_id = parent.json['id']
+        for author in (self.owner, self.peer):
+            with self.subTest(author=author['id']):
+                reply = self.call('POST', comments_path, {
+                    'content': self.review_text(), 'parent_id': parent_id, 'revision_id': current,
+                    'line_number': 2, 'line_text': 'Built a scheduler.',
+                }, author)
+                self.assertEqual(reply.status_code, 201)
+                self.assertIsNone(reply.json['review_seconds'])
+                path = f'/api/comments/{reply.json["id"]}'
+                edited = self.call('PATCH', path, {'content': 'A short clarification.'}, author)
+                self.assertEqual(edited.status_code, 200)
+                saved = self.call('GET', path, user=author).json
+                self.assertEqual(saved['content'], 'A short clarification.')
+                self.assertEqual((saved['parent_id'], saved['revision_id']), (parent_id, original))
+                self.assertEqual((saved['line_number'], saved['line_text']), (2, 'Built a scheduler.'))
+
     def test_owner_followup_with_review_headings_can_be_edited_as_free_text(self):
         resume = self.resume()
-        content, error = review_content(dict(
-            clarity='Explain the outcome.', formatting='Use headings.',
-            role_fit='Name the role.', top_changes='Show a project.',
-        ))
-        self.assertIsNone(error)
+        content = self.review_text()
         created = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': content})
         self.assertEqual(created.status_code, 201)
         path = f'/api/comments/{created.json["id"]}'

@@ -4,6 +4,7 @@ import math
 import time
 
 from backend import database
+from backend.rich_text import formatted_lines
 
 
 COMMENT_LIMIT = 5000
@@ -30,6 +31,8 @@ def comment_error(content):
 
 def resume_lines(resume):
     """The lines shown, matching the numbered list on the resume page."""
+    if resume.get("content_format") == "html":
+        return formatted_lines(resume["content"])
     return resume["content"].splitlines() or [""]
 
 
@@ -53,6 +56,17 @@ def review_wait_error(spent):
 HEADINGS = tuple(f"{label}:" for _, label, _ in SECTIONS)
 
 
+def _review_answers_error(answers):
+    """Return the first error for normalized section answers."""
+    if not all(answers):
+        return "Fill in every section of the review."
+    if any(len(text) > SECTION_LIMIT for text in answers):
+        return f"Keep each section within {SECTION_LIMIT:,} characters."
+    if any(line.strip() in HEADINGS for text in answers for line in text.split("\n")):
+        return 'Reword any line that is only a section heading, such as "Formatting:".'
+    return None
+
+
 def review_content(form):
     """Join the template sections into one comment; return an error message if one is wrong.
 
@@ -60,12 +74,9 @@ def review_content(form):
     contain a line that is itself a heading, so review_sections() always finds the real ones.
     """
     parts = [(label, form.get(key, "").replace("\r\n", "\n").strip()) for key, label, _ in SECTIONS]
-    if not all(text for _, text in parts):
-        return None, "Fill in every section of the review."
-    if any(len(text) > SECTION_LIMIT for _, text in parts):
-        return None, f"Keep each section within {SECTION_LIMIT:,} characters."
-    if any(line.strip() in HEADINGS for _, text in parts for line in text.split("\n")):
-        return None, "Reword any line that is only a section heading, such as \"Formatting:\"."
+    error = _review_answers_error([text for _, text in parts])
+    if error is not None:
+        return None, error
     return "\n\n".join(f"{label}:\n{text}" for label, text in parts), None
 
 
@@ -84,8 +95,8 @@ def review_sections(content):
     section_ends = heading_lines[1:] + [len(lines)]
 
     answers = {}
-    for (field, label, _), start, end in zip(SECTIONS, heading_lines, section_ends):
-        if lines[start] != f"{label}:":
+    for (field, _, _), heading, start, end in zip(SECTIONS, HEADINGS, heading_lines, section_ends):
+        if lines[start] != heading:
             return None
         answer = "\n".join(lines[start + 1:end]).strip()
         if not answer:
@@ -94,8 +105,19 @@ def review_sections(content):
     return answers
 
 
+def is_valid_structured_review(content):
+    """Apply the form's section rules to an incoming structured review."""
+    answers = review_sections(content)
+    return answers is not None and _review_answers_error(answers.values()) is None
+
+
+def requires_review_template(resume, author_id, parent_id):
+    """Require the template for top-level feedback from another member."""
+    return parent_id is None and author_id != resume["user_id"]
+
+
 def peer_review_parts(resume, comment):
-    """Recognize structured peer reviews while keeping owner follow-ups free text."""
-    if comment["author_id"] == resume["user_id"]:
+    """Recognize saved structured reviews and leave replies in free text."""
+    if not requires_review_template(resume, comment["author_id"], comment.get("parent_id")):
         return None
     return review_sections(comment["content"])

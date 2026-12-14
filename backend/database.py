@@ -34,10 +34,10 @@ def update_review_fields(user_id, review_fields):
     return current_app.extensions["storage"].update_review_fields(user_id, review_fields)
 
 
-def create_resume(user_id, content, target_field, feedback_request, share_token=None):
+def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
     """Save validated submission fields and return a plain resume record."""
     return current_app.extensions["feedback"].create_resume(
-        user_id, content, target_field, feedback_request, share_token
+        user_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
 
 
@@ -58,10 +58,10 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None):
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
     """Save validated comment text, with review time and the resume line it is about."""
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text
+        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id, parent_id=parent_id
     )
 
 
@@ -80,13 +80,13 @@ def replace_share_link(resume_id, owner_id):
     return current_app.extensions["feedback"].replace_share_link(resume_id, owner_id)
 
 
-def update_resume(resume_id, content, target_field, feedback_request, share_token=...):
+def update_resume(resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
     """Update validated fields after an ownership check.
 
     share_token is left as it is unless given: a token makes the resume private, None public.
     """
     return current_app.extensions["feedback"].update_resume(
-        resume_id, content, target_field, feedback_request, share_token
+        resume_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
 
 
@@ -165,3 +165,18 @@ def is_ready():
 def update_display_name(user_id, display_name):
     """Update the authenticated account’s public name."""
     return current_app.extensions["storage"].update_display_name(user_id, display_name)
+
+
+def get_current_revision(resume_id):
+    """Return the most recent snapshot after checking résumé access."""
+    return current_app.extensions["storage"].get_current_revision(resume_id)
+
+
+def get_revision(resume_id, revision_id):
+    """Return a historical snapshot scoped to the specified résumé."""
+    return current_app.extensions["storage"].get_revision(resume_id, revision_id)
+
+
+def update_expertise_bio(user_id, bio):
+    """Save a validated plain-text bio for the authenticated member."""
+    return current_app.extensions["storage"].update_expertise_bio(user_id, bio)
