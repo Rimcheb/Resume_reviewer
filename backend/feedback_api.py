@@ -4,15 +4,15 @@ import hmac
 import logging
 import os
 
-from flask import Flask, abort, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
-from backend.permissions import require_owner, require_viewer
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error
+from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error, submitted_content
 
 
 def json_fields(*names):
@@ -37,12 +37,17 @@ def resume_fields():
         if token is not None and (not isinstance(token, str) or not 1 <= len(token) <= 64 or "," in token):
             abort(400)
         privacy["share_token"] = token
+    content_format = fields.pop("content_format", "plain")
     if set(fields) != {"content", "target_field", "feedback_request"} or not all(isinstance(v, str) for v in fields.values()):
         abort(400)
     content, field, feedback = fields["content"], fields["target_field"], fields["feedback_request"]
-    if submission_error(content, field, feedback):
+    try:
+        content, content_format = submitted_content(content, content_format)
+    except ValueError:
         abort(400)
-    return redact(content), field, redact(feedback), privacy
+    if submission_error(content, field, feedback, content_format):
+        abort(400)
+    return content, field, redact(feedback), content_format, privacy
 
 
 def existing_resume(resume_id):
@@ -55,7 +60,7 @@ def existing_resume(resume_id):
 
 def existing_comment(comment_id):
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     return comment
 
@@ -63,9 +68,8 @@ def existing_comment(comment_id):
 def rating_owner(comment_id):
     """Recheck permissions here even when the web view already checked them."""
     comment = existing_comment(comment_id)
-    require_owner(existing_resume(comment["resume_id"])["user_id"])
-    if comment["author_id"] == g.user["id"]:
-        abort(403)
+    resume = existing_resume(comment["resume_id"])
+    require_peer_feedback_owner(resume["user_id"], comment["author_id"])
 
 
 def binary_field(name):
@@ -80,7 +84,7 @@ def binary_field(name):
 def create_app(config=None):
     """Run only the JSON API; there are no login routes or browser sessions here."""
     app = Flask(__name__, static_folder=None)
-    app.config.update(DATABASE_URL=os.getenv("DATABASE_URL"), DATABASE="instance/feedback.sqlite",
+    app.config.update(RICH_TEXT_ENABLED=False, DATABASE_URL=os.getenv("DATABASE_URL"), DATABASE="instance/feedback.sqlite",
                       STORAGE_BACKEND=sqlite_storage, FEEDBACK_API_URL=None,
                       FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"), MAX_CONTENT_LENGTH=256 * 1024)
     if config:
@@ -115,7 +119,12 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def http_error(error):
-        return {"error": error.name}, error.code
+        response = error.get_response()
+        response.set_data(app.json.dumps({"error": error.name}))
+        response.mimetype = "application/json"
+        if error.code == 401:
+            response.headers["WWW-Authenticate"] = 'Bearer realm="feedback"'
+        return response
 
     @app.errorhandler(SQLAlchemyError)
     def storage_error(error):
@@ -133,10 +142,12 @@ def create_app(config=None):
     @app.route("/api/resumes", methods=["GET", "POST"])
     def resumes():
         if request.method == "POST":
-            content, field, feedback, privacy = resume_fields()
+            content, field, feedback, content_format, privacy = resume_fields()
             if resumes_allowed(g.user["id"]) == 0:
                 abort(403)
-            return jsonify(database.create_resume(g.user["id"], content, field, feedback, **privacy)), 201
+            created = database.create_resume(g.user["id"], content, field, feedback,
+                                             content_format=content_format, **privacy)
+            return jsonify(created), 201, {"Location": url_for("resume", resume_id=created["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
             offset = int(request.args.get("offset", 0))
@@ -160,8 +171,8 @@ def create_app(config=None):
         require_owner(record["user_id"])
         if request.method == "DELETE":
             return {"changed": database.delete_resume(resume_id)}
-        content, field, feedback, privacy = resume_fields()
-        return {"changed": database.update_resume(resume_id, content, field, feedback, **privacy)}
+        content, field, feedback, content_format, privacy = resume_fields()
+        return {"changed": database.update_resume(resume_id, content, field, feedback, content_format=content_format, **privacy)}
 
     @app.post("/api/resumes/<int:resume_id>/share-link")
     def replace_share_link(resume_id):
@@ -183,22 +194,45 @@ def create_app(config=None):
         if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
+        if not isinstance(data, dict):
+            abort(400)
+        parent_id = data.pop("parent_id", None)
+        revision_id = data.pop("revision_id", None)
+        if parent_id is not None:
+            if type(parent_id) is not int:
+                abort(400)
+            parent = database.get_comment_by_id(parent_id)
+            if (parent is None or parent["resume_id"] != resume_id
+                    or parent["is_deleted"] or parent["parent_id"] is not None):
+                abort(400)
+            revision_id = parent["revision_id"]
+        reviewed = resume
+        if revision_id is not None:
+            if type(revision_id) is not int:
+                abort(400)
+            reviewed = database.get_revision(resume_id, revision_id)
+            if reviewed is None:
+                abort(400)
         number, quote = None, None
-        if isinstance(data, dict) and set(data) == {"content", "line_number", "line_text"}:
+        if set(data) == {"content", "line_number", "line_text"}:
             content, number, quote = data["content"], data["line_number"], data["line_text"]
-            lines = resume_lines(resume)
+            lines = resume_lines(reviewed)
             if type(number) is not int or not 1 <= number <= len(lines) or quote != lines[number - 1]:
                 abort(400)
+        elif set(data) == {"content"}:
+            content = data["content"]
         else:
-            content, = json_fields("content")
+            abort(400)
         if not isinstance(content, str) or comment_error(content):
             abort(400)
         spent = None
-        if resume["user_id"] != g.user["id"]:
+        if resume["user_id"] != g.user["id"] and parent_id is None:
             spent = review_seconds(resume_id)
             if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
                 abort(400)
-        return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote)), 201
+        created = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
+                                          revision_id=revision_id, parent_id=parent_id)
+        return jsonify(created), 201, {"Location": url_for("comment", comment_id=created["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

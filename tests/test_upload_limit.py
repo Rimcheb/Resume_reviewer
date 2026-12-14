@@ -22,6 +22,7 @@ class UploadLimitTests(unittest.TestCase):
     def test_form_carries_the_limit_and_a_hidden_red_message(self):
         page = self.sign_in()
         self.assertIn(f'data-max-bytes="{2 * 1024 * 1024}"', page)
+        self.assertRegex(page, r'<input id="resume_file"[^>]*aria-describedby="resume-file-note"')
         self.assertRegex(page, r'id="file-too-big" class="message-error" role="alert" hidden>' + re.escape(TOO_BIG))
         self.assertIn('upload_limit.js', page)
 
