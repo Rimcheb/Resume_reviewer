@@ -55,7 +55,7 @@ class FeedbackClient:
         except FeedbackUnavailable:
             return False
 
-    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain", free_posts=None):
+    def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
         # The service applies its own posting allowance.
         try:
             return self.request("POST", "/api/resumes", dict(

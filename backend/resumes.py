@@ -25,13 +25,13 @@ from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadErr
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
+from backend.review_credits import remaining_posts
 from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
 
 bp = Blueprint("resumes", __name__)
 
 RESUME_LIMIT = TEXT_LIMIT
 FEEDBACK_LIMIT = 1000
-FREE_POSTS = 1
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
 
@@ -93,8 +93,7 @@ def resumes_allowed(user_id):
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
     ponytail: extra reviews only bank more posts; priority matching for them can come later.
     """
-    balance = database.review_balance(user_id)
-    return max(0, balance["given"] + FREE_POSTS - balance["posted"])
+    return remaining_posts(database.review_balance(user_id))
 
 
 NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
@@ -144,10 +143,11 @@ def create():
         return submission_form(content, target_field, feedback_request, error, content_format=content_format), 400
     resume = database.create_resume(
         g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
-        share_token=chosen_share_token(), content_format=content_format, free_posts=FREE_POSTS,
+        share_token=chosen_share_token(), content_format=content_format,
     )
     if resume is None:
-        return render_template("error.html", message=NEED_REVIEW), 403
+        return submission_form(content, target_field, feedback_request, NEED_REVIEW,
+                               content_format=content_format, input_mode="paste"), 403
     session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 

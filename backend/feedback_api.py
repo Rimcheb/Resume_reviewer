@@ -12,7 +12,7 @@ from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
-from backend.resumes import FREE_POSTS, MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
 
 
 def json_fields(*names):
@@ -139,7 +139,7 @@ def create_app(config=None):
         if request.method == "POST":
             content, field, feedback, content_format, privacy = resume_fields()
             record = database.create_resume(g.user["id"], content, field, feedback,
-                                            content_format=content_format, free_posts=FREE_POSTS, **privacy)
+                                            content_format=content_format, **privacy)
             if record is None:
                 abort(403)
             return jsonify(record), 201
