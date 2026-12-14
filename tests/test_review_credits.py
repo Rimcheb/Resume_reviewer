@@ -40,6 +40,22 @@ class ReviewCreditTests(unittest.TestCase):
         self.assertNotIn('more resume', client.get('/account').text)
         self.assertEqual(client.get('/resumes/new').status_code, 403)
 
+    def test_account_and_submission_follow_a_two_post_starting_allowance(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        with mock.patch('backend.review_credits.FREE_POSTS', 2):
+            self.assertIn('You can post 2 more resumes.', client.get('/account').text)
+            self.assertEqual(client.post('/resumes', data={
+                'resume': 'My first resume', 'target_field': 'Research',
+            }).status_code, 303)
+            self.assertIn('You can post 1 more resume.', client.get('/account').text)
+            self.assertEqual(client.post('/resumes', data={
+                'resume': 'My second resume', 'target_field': 'Research',
+            }).status_code, 303)
+            self.assertNotIn('more resume', client.get('/account').text)
+            self.assertEqual(client.get('/resumes/new').status_code, 403)
+
     def test_withdrawing_every_comment_removes_the_credit_owner_deleting_keeps_it(self):
         theirs = database.create_resume(self.peer, 'Theirs', 'Research', '')['id']
         first = database.create_comment(theirs, self.me, 'One')['id']
