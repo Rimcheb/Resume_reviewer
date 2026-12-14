@@ -71,6 +71,31 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
+    def test_review_requires_a_start_and_accepts_exactly_five_minutes(self):
+        path = f'/resumes/{self.resume}/comments'
+        form = {**ANSWERS, 'line': '1'}
+        started_at = 1_700_000_000
+        with mock.patch('backend.comments.time') as clock:
+            clock.time.return_value = started_at + 299
+            missing = self.client.post(path, data=form)
+            self.assertEqual(missing.status_code, 400)
+            self.assertIn('Open the resume page', missing.text)
+            with self.app.app_context():
+                database.start_review(self.resume, self.peer, started_at)
+
+            early = self.client.post(path, data=form)
+            self.assertEqual(early.status_code, 400)
+            self.assertIn('Take about 1 more minute, then post again.', early.text)
+            self.assertEqual(self.comments(), [])
+            with self.app.app_context():
+                self.assertEqual(database.get_review_start(self.resume, self.peer), started_at)
+
+            clock.time.return_value = started_at + 300
+            self.assertEqual(self.client.post(path, data=form).status_code, 303)
+            self.assertEqual(self.comments()[0]['review_seconds'], 300)
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(self.resume, self.peer))
+
 
 if __name__ == '__main__':
     unittest.main()

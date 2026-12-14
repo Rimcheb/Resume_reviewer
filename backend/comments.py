@@ -89,7 +89,8 @@ def create(resume_id):
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
-        spent = review_seconds(resume_id, g.user["id"])
+        started_at = database.get_review_start(resume_id, g.user["id"])
+        spent = review_seconds(started_at, int(time.time()))
         content, error = review_content(request.form)
     error = error or line_problem
     if error is None and is_review:

@@ -4,6 +4,7 @@ import time
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from backend import database
 from backend.review_rules import review_content
@@ -166,6 +167,30 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(accepted.json['content'], content)
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(resume_id, peer_id))
+
+    def test_review_uses_the_saved_start_and_accepts_exactly_five_minutes(self):
+        resume = self.resume()
+        resume_id, peer_id = resume['id'], self.peer['id']
+        path = f'/api/resumes/{resume_id}/comments'
+        review = {'content': self.review_text(), 'line_number': 1, 'line_text': resume['content']}
+        started_at = 1_700_000_000
+
+        with patch('backend.feedback_api.time') as clock:
+            clock.time.return_value = started_at + 299
+            self.assertEqual(self.call('POST', path, review, self.peer).status_code, 400)
+            with self.app.app_context():
+                database.start_review(resume_id, peer_id, started_at)
+            self.assertEqual(self.call('POST', path, review, self.peer).status_code, 400)
+            self.assertEqual(self.call('GET', path, user=self.peer).json, [])
+            with self.app.app_context():
+                self.assertEqual(database.get_review_start(resume_id, peer_id), started_at)
+
+            clock.time.return_value = started_at + 300
+            response = self.call('POST', path, review, self.peer)
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.json['review_seconds'], 300)
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(resume_id, peer_id))
 
     def test_review_edit_checks_section_limits_without_reclassifying_saved_review(self):
         resume = self.resume()

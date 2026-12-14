@@ -3,6 +3,7 @@
 import hmac
 import logging
 import os
+import time
 
 from flask import Flask, abort, g, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
@@ -225,7 +226,8 @@ def create_app(config=None):
             abort(400)
         spent = None
         if requires_review_template(resume, g.user["id"], parent_id):
-            spent = review_seconds(resume_id, g.user["id"])
+            started_at = database.get_review_start(resume_id, g.user["id"])
+            spent = review_seconds(started_at, int(time.time()))
             if number is None or not is_valid_structured_review(content) or review_wait_error(spent):
                 abort(400)
         return jsonify(database.create_comment(resume_id, g.user["id"], content, spent, number, quote, revision_id=revision_id, parent_id=parent_id)), 201
