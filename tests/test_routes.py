@@ -10,8 +10,11 @@ from backend import app, feedback_api
 class RouteReferenceTests(unittest.TestCase):
     def test_documented_methods_match_registered_routes(self):
         reference = Path(__file__).resolve().parents[1] / "docs" / "ROUTES.md"
+        # Optional features can ship their own table with the route in the same PR.
+        references = [reference, *sorted(reference.parent.glob("ROUTES_*.md"))]
         documented = []
-        for line in reference.read_text(encoding="utf-8").splitlines():
+        tables = "\n".join(path.read_text(encoding="utf-8") for path in references)
+        for line in tables.splitlines():
             if line.startswith(("| Web |", "| API |")):
                 service, methods, path, purpose, allowed, denied = [
                     cell.strip() for cell in line.strip("|").split("|")

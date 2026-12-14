@@ -3,7 +3,8 @@
 The tables list the methods declared in the [web app](../backend/app.py) and
 [feedback service](../backend/feedback_api.py). Flask also registers OPTIONS
 and generally HEAD for GET routes. The [map test](../tests/test_routes.py)
-checks the explicit methods and paths. Exercise permissions separately.
+checks the explicit methods and paths. It also reads feature tables named
+`docs/ROUTES_*.md` when present. Exercise permissions separately.
 
 ## Web app
 
