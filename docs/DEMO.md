@@ -46,11 +46,16 @@ the field filter and open it. Leave that tab open while the clock runs.
 Show the actual tagged files or saved evidence for each step. Use a separate
 checkout and database for any older version. Never run old code on current data.
 
+Use the [team survey analysis](https://docs.google.com/document/d/1GaK4-kPtZVnA47MxypeM9CTyszr_W4Uas1ApG-ajEgU/edit?tab=t.0#heading=h.qcmfzo2b1jwy)
+for the narration. The team reports 30 respondents outside Minerva. The
+number of answers varies by question. These are survey responses. Keep
+observations from people trying particular builds separate.
+
 | Time | Show | Talking points |
 |---|---|---|
-| 02:00–03:05 | [MVP 1](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-1) | Follow a pasted résumé to a comment and owner rating. This makes it possible to ask whether the feedback was helpful. What work does the applicant still do to transfer an existing document? |
-| 03:05–04:10 | [MVP 2](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-2) | Compare the [submission forms](https://github.com/Rimcheb/Resume_reviewer/compare/mvp-1...mvp-2). PDF and Word import give an alternative to retyping. Extraction can lose layout. Show the actual form in that version. |
-| 04:10–05:15 | [MVP 3](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-3) | Compare open feedback with the [structured prompts](https://github.com/Rimcheb/Resume_reviewer/blob/mvp-3/templates/review_sections.html). Explain how a required example or concrete change can help the applicant act. The timer adds a minimum wait, which alone cannot measure quality. |
+| 02:00–03:05 | [MVP 1](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-1) | “28 of 30 respondents had needed a résumé review. Here the applicant pasted the text, got a comment and could [rate its usefulness](https://github.com/Rimcheb/Resume_reviewer/blob/mvp-1/templates/view_resume.html). What if the document was already in a file?” |
+| 03:05–04:10 | [MVP 2](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-2) | Show the [MVP 2 form](https://github.com/Rimcheb/Resume_reviewer/blob/mvp-2/templates/submit_resume.html). “Now the applicant can select a PDF or Word document. This version warns that extracted text replaces pasted text. Import saves retyping but can lose layout.” Give a real observation about upload only if the team has one. |
+| 04:10–05:15 | [MVP 3](https://github.com/Rimcheb/Resume_reviewer/tree/mvp-3) | Point to the [four prompts](https://github.com/Rimcheb/Resume_reviewer/blob/mvp-3/templates/review_sections.html) and [timer](https://github.com/Rimcheb/Resume_reviewer/blob/mvp-3/backend/comments.py). “20 of the 28 people who answered the scoring question prioritized specific, constructive feedback. A line reference gives the applicant a place to start. The median time people said they would spend was 15 minutes. That's the target. Five minutes is the minimum, and waiting alone doesn't guarantee useful advice.” |
 | 05:15–05:45 | [Later work](TESTING_HANDOFF.md) | Return to the recording build. Point out what came later, such as editable import review and preview. For each transition, give the real observation, version, decision and retest if known. Say which evidence is a survey, which is a session and where evidence is missing. |
 
 ### 05:45–07:30 · Gentle-mann · Reviewer
