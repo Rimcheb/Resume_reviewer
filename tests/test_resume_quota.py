@@ -55,7 +55,7 @@ class ResumeQuotaTests(unittest.TestCase):
                 page = response.get_data(as_text=True)
                 self.assertIn(content, page)
                 self.assertIn("Check clarity.", page)
-                self.assertIn('value="Research" selected', page)
+                self.assertIn('<option selected>Research</option>', page)
                 self.assertIn('name="private" value="1" checked', page)
                 self.assertIn("Review someone", page)
             with client.session_transaction() as session:

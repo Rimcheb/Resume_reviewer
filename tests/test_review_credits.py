@@ -53,6 +53,7 @@ class ReviewCreditTests(unittest.TestCase):
         database.delete_resume(theirs)
         self.assertEqual(self.balance()['given'], 1)
 
+    @mock.patch("backend.review_credits.FREE_POSTS", 2)
     def test_a_reused_resume_id_earns_a_new_credit(self):
         old = database.create_resume(self.peer, 'Old', 'Research', '')['id']
         database.create_comment(old, self.me, 'Review')
