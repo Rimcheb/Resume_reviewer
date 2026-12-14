@@ -229,6 +229,30 @@ class FeedbackAPITests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(resume_id, peer_id))
 
+    def test_review_uses_the_saved_start_and_accepts_exactly_five_minutes(self):
+        resume = self.resume()
+        resume_id, peer_id = resume['id'], self.peer['id']
+        path = f'/api/resumes/{resume_id}/comments'
+        review = {'content': self.review_text(), 'line_number': 1, 'line_text': resume['content']}
+        started_at = 1_700_000_000
+
+        with patch('backend.feedback_api.time') as clock:
+            clock.time.return_value = started_at + 299
+            self.assertEqual(self.call('POST', path, review, self.peer).status_code, 400)
+            with self.app.app_context():
+                database.start_review(resume_id, peer_id, started_at)
+            self.assertEqual(self.call('POST', path, review, self.peer).status_code, 400)
+            self.assertEqual(self.call('GET', path, user=self.peer).json, [])
+            with self.app.app_context():
+                self.assertEqual(database.get_review_start(resume_id, peer_id), started_at)
+
+            clock.time.return_value = started_at + 300
+            response = self.call('POST', path, review, self.peer)
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.json['review_seconds'], 300)
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(resume_id, peer_id))
+
     def test_review_edit_checks_section_limits_without_reclassifying_saved_review(self):
         resume = self.resume()
         answer = 'x' * 1200
@@ -337,7 +361,7 @@ class FeedbackAPITests(unittest.TestCase):
                                              role_fit='Name the role.', top_changes='Show a project.'))
         self.assertIsNone(error)
         review_fields = {'content': content, 'revision_id': viewed, **old_line}
-        with patch('backend.feedback_api.review_timing', return_value=(started - 60, 420)):
+        with patch('backend.database.get_review_start', return_value=started - 60):
             conflict = self.call('POST', path, review_fields, self.peer)
         self.assertEqual(conflict.status_code, 409)
 

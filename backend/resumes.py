@@ -10,7 +10,9 @@ from flask import Blueprint, abort, current_app, flash, g, make_response, redire
 from backend import database
 from backend.auth import login_required
 from backend.comments import DEEP_REVIEW_SECONDS, resume_version, review_started, timer_context
-from backend.review_rules import COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts, resume_lines
+from backend.review_rules import (
+    COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts, resume_lines, review_seconds,
+)
 from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
 from backend.models import FIELDS
 from backend.resume_limits import RESUME_LIMIT
@@ -160,7 +162,7 @@ def detail(resume_id):
             started = review_started(resume_id)
             if started is None:
                 abort(404)
-        elapsed = 0 if started is None else int(time.time()) - started
+        elapsed = review_seconds(started, int(time.time())) or 0
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:

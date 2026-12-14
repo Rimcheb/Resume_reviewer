@@ -3,6 +3,7 @@
 import hmac
 import logging
 import os
+import time
 
 from flask import Flask, abort, g, jsonify, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,7 +16,7 @@ from backend.review_credits import FREE_POSTS
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
 from backend.review_rules import (
     comment_error, is_valid_structured_review, peer_review_parts, requires_review_template, resume_lines,
-    review_timing, review_wait_error,
+    review_seconds, review_wait_error,
 )
 
 
@@ -235,7 +236,8 @@ def create_app(config=None):
             abort(400)
         started = spent = None
         if requires_review_template(resume, g.user["id"], parent_id):
-            started, spent = review_timing(resume_id, g.user["id"])
+            started = database.get_review_start(resume_id, g.user["id"])
+            spent = review_seconds(started, int(time.time()))
             if number is None or not is_valid_structured_review(content):
                 abort(400)
             if review_wait_error(spent):

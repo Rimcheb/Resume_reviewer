@@ -11,7 +11,7 @@ from backend.permissions import can_view, require_owner, require_viewer
 from backend.review_rules import (
     COMMENT_LIMIT, MIN_REVIEW_SECONDS, SECTION_LIMIT, SECTIONS, comment_error,
     peer_review_parts, requires_review_template, resume_lines, review_content,
-    review_timing, review_wait_error,
+    review_seconds, review_wait_error,
 )
 
 bp = Blueprint("comments", __name__)
@@ -91,7 +91,8 @@ def create(resume_id):
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
-        started, spent = review_timing(resume_id, g.user["id"])
+        started = database.get_review_start(resume_id, g.user["id"])
+        spent = review_seconds(started, int(time.time()))
         content, error = review_content(request.form)
     error = error or line_problem
     if error is None and is_review:

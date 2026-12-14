@@ -146,7 +146,7 @@ class FeedbackClientTests(unittest.TestCase):
         cases = ((400, b'{"code":"review_timer_not_ready"}'), (409, b'{"error":"Conflict"}'))
         for status, body in cases:
             with self.subTest(status=status):
-                with patch('backend.comments.review_timing', return_value=(100, 360)):
+                with patch('backend.database.get_review_start', return_value=100):
                     response = self.post_comment(web, draft, io.BytesIO(json.dumps(resume).encode()),
                                                  self.comment_error(status, body), io.BytesIO(json.dumps(resume).encode()))
                 self.assertEqual(response.status_code, 400)
