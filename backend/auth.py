@@ -11,6 +11,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend import database
 from backend.models import FIELDS
+from backend.review_credits import remaining_posts
 
 bp = Blueprint("auth", __name__)
 
@@ -154,7 +155,8 @@ def valid_display_name(value):
 
 def account_page(error=None, bio_value=None):
     """Show posting credits and profile settings, including after a validation error."""
-    return render_template("account.html", balance=database.review_balance(g.user["id"]),
+    balance = database.review_balance(g.user["id"])
+    return render_template("account.html", balance=balance, remaining_posts=remaining_posts(balance),
                            fields=FIELDS, chosen=g.user["review_fields"], error=error, bio_value=bio_value)
 
 
