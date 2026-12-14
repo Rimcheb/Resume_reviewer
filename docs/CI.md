@@ -11,6 +11,8 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
   by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
   continue to use their isolated SQLite fixtures.
+  The **Run browser script tests** step uses Node.js 24 to check the review
+  countdown and upload controls with Node's built-in test runner.
 - **Docker build** runs after the tests pass, when the checked-out code includes
   a `Dockerfile`. It builds an image without publishing or deploying it. Until
   the Docker PR (#124) is merged into `main`, this check is skipped on branches
@@ -23,8 +25,9 @@ New runs cancel older runs for the same PR or branch.
 
 ## Using the results
 
-Open a PR's **Checks** tab, select **Python tests**, and inspect **Run the test
-suite** for a failure. Fix the code or test on the same branch and push again.
+Open a PR's **Checks** tab, select **Python tests**, and inspect **Run browser
+script tests** or **Run the test suite** for the failing check. Fix the code or
+test on the same branch and push again.
 The Docker job is skipped if tests fail. Green checks still require a teammate's
 code review; they do not merge a PR automatically.
 
@@ -37,6 +40,13 @@ To run the same unit tests locally after installing the requirements:
 ```sh
 python -W error::ResourceWarning -m unittest discover -s tests -v
 ```
+
+To run the browser script tests locally, use Node.js 24.
+
+```sh
+node --test tests/browser_controls.test.cjs
+```
+
 
 When `TEST_POSTGRES_URL` is not set, the optional Postgres-specific tests skip.
 This CI workflow is separate from Vercel deployments and the user-testing fork's
