@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ResumeRevision, ReviewCredit, ReviewStart, User
-from backend.sqlite_upgrade import SCHEMA_VERSION, backup_db_command, upgrade_db_command, upgrade_postgres_command
+from backend.sqlite_upgrade import (
+    SCHEMA_VERSION, backup_db_command, postgres_timestamp_upgrades, upgrade_db_command, upgrade_postgres_command,
+)
 
 
 def insert(model):
@@ -101,7 +103,8 @@ def user_data(user):
         return None
     return {"id": user.id, "email": user.email, "password_hash": user.password_hash,
             "display_name": user.display_name or "Reviewer",
-            "review_fields": [field for field in user.review_fields.split("\n") if field]}
+            "review_fields": [field for field in user.review_fields.split("\n") if field],
+            "expertise_bio": user.expertise_bio}
 
 
 def get_user_by_email(email):
@@ -267,16 +270,20 @@ def comment_data(comment):
 
 
 def lock_postgres_review_resume(db, resume_id):
-    """Serialize review writes that can race with deletion of one Postgres resume."""
-    if db.get_bind().dialect.name == "postgresql":
-        db.scalar(select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True))
+    """Lock the parent on Postgres and report whether it still exists."""
+    if db.get_bind().dialect.name != "postgresql":
+        return True
+    query = select(Resume.id).where(Resume.id == resume_id).with_for_update(key_share=True)
+    return db.scalar(query) is not None
 
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
     """Save a comment atomically; foreign keys require an existing resume and author."""
     db = get_db()
     try:
-        lock_postgres_review_resume(db, resume_id)
+        if not lock_postgres_review_resume(db, resume_id):
+            db.rollback()
+            return None
         if parent_id is not None:
             parent = db.get(Comment, parent_id)
             if (parent is None or parent.resume_id != resume_id
@@ -618,6 +625,8 @@ def is_ready():
                 return False
             for table in Base.metadata.sorted_tables:
                 connection.execute(select(table).limit(0))
+            if not sqlite and postgres_timestamp_upgrades(connection):
+                return False
     except SQLAlchemyError:
         return False
     return True
@@ -654,7 +663,7 @@ def revision_data(revision):
         "id": revision.id, "resume_id": revision.resume_id,
         "content": revision.content, "content_format": revision.content_format,
         "target_field": revision.target_field, "feedback_request": revision.feedback_request,
-        "created_at": revision.created_at,
+        "created_at": utc_timestamp(revision.created_at),
     }
 
 
@@ -671,3 +680,18 @@ def get_revision(resume_id, revision_id):
         ResumeRevision.id == revision_id, ResumeRevision.resume_id == resume_id,
     )
     return revision_data(get_db().scalar(query))
+
+
+def update_expertise_bio(user_id, bio):
+    """Save the authenticated member's plain-text expertise bio atomically."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.expertise_bio = bio
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return True

@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from backend import database
+from backend import database, sqlite_storage
 from backend.app import create_app
 
 
@@ -120,5 +120,57 @@ class PostgresReviewCreditTests(unittest.TestCase):
 
         with self.app.app_context():
             self.assertIsNone(database.get_resume_by_id(self.resume))
+            self.assertIsNone(database.get_review_start(self.resume, self.reviewer))
+            self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
+
+    def test_owner_follow_up_waiting_on_a_deleted_resume_returns_none(self):
+        deletion_written = Event()
+        follow_up_lock = Event()
+        finish_deletion = Event()
+
+        def pause_after_delete(connection, cursor, statement, parameters, context, executemany):
+            if statement.startswith("DELETE FROM resumes "):
+                deletion_written.set()
+                if not finish_deletion.wait(20):
+                    raise TimeoutError("The test did not let the resume deletion commit.")
+
+        def observe_follow_up_lock(connection, cursor, statement, parameters, context, executemany):
+            if deletion_written.is_set() and "FROM resumes" in statement and "FOR NO KEY UPDATE" in statement:
+                follow_up_lock.set()
+
+        def delete_resume():
+            with self.app.app_context():
+                return database.delete_resume(self.resume)
+
+        def post_follow_up():
+            with self.app.app_context():
+                resume = database.get_resume_by_id(self.resume)
+                self.assertIsNotNone(resume)
+                comment = database.create_comment(self.resume, resume["user_id"], "Owner follow-up")
+                self.assertFalse(sqlite_storage.get_db().in_transaction())
+                return comment
+
+        event.listen(self.engine, "after_cursor_execute", pause_after_delete)
+        event.listen(self.engine, "before_cursor_execute", observe_follow_up_lock)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                deletion = workers.submit(delete_resume)
+                try:
+                    self.assertTrue(deletion_written.wait(15))
+                    follow_up = workers.submit(post_follow_up)
+                    self.assertTrue(follow_up_lock.wait(15))
+                    with self.assertRaises(TimeoutError):
+                        follow_up.result(timeout=1)
+                finally:
+                    finish_deletion.set()
+                self.assertTrue(deletion.result(timeout=15))
+                self.assertIsNone(follow_up.result(timeout=15))
+        finally:
+            event.remove(self.engine, "before_cursor_execute", observe_follow_up_lock)
+            event.remove(self.engine, "after_cursor_execute", pause_after_delete)
+
+        with self.app.app_context():
+            self.assertIsNone(database.get_resume_by_id(self.resume))
+            self.assertEqual(database.list_comments(self.resume), [])
             self.assertIsNone(database.get_review_start(self.resume, self.reviewer))
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)

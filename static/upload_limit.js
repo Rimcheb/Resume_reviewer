@@ -5,11 +5,17 @@
 const fileInput = document.getElementById("resume_file");
 const tooBig = document.getElementById("file-too-big");
 const maxBytes = Number(fileInput.dataset.maxBytes);
+const fileDescription = fileInput.getAttribute("aria-describedby");
+
+function showSizeError(over) {
+    tooBig.hidden = !over;
+    fileInput.setAttribute("aria-describedby", over ? `${fileDescription} ${tooBig.id}` : fileDescription);
+}
 
 function fileIsTooBig() {
     const file = fileInput.files[0];
     const over = Boolean(file) && file.size > maxBytes;
-    tooBig.hidden = !over;
+    showSizeError(over);
     if (over) {
         fileInput.value = "";  // never send it; the rest of the form is kept
     }
@@ -28,7 +34,7 @@ const pasteMode = document.getElementById("mode-paste");
 
 function syncInputMode() {
     fileInput.disabled = pasteMode.checked;
-    tooBig.hidden = true;
+    showSizeError(false);
 }
 
 uploadMode.addEventListener("change", syncInputMode);

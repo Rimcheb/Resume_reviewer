@@ -9,7 +9,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from backend.rich_text import formatted_lines
 from backend import database
 from backend.auth import login_required
-from backend.permissions import require_owner, require_viewer
+from backend.permissions import can_view, require_owner, require_viewer
 
 bp = Blueprint("comments", __name__)
 COMMENT_LIMIT = 5000
@@ -35,9 +35,8 @@ def review_started(resume_id):
 
 
 def timer_context(elapsed):
-    """Template values for the review countdown; locked until the minimum has passed."""
-    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS,
-            "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
+    """Template values for the optional browser countdown."""
+    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS}
 
 
 def review_seconds(resume_id):
@@ -166,7 +165,7 @@ def create(resume_id):
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
     if error is not None:
-        # The draft is kept; an early review also keeps the countdown, with posting still locked.
+        # Keep the draft and countdown so a reviewer can try again.
         return render_template("comment_form.html", resume=resume, content=content or "",
                                error=error, comment_limit=COMMENT_LIMIT, comment=None,
                                sections=SECTIONS if is_review else None,
@@ -178,6 +177,8 @@ def create(resume_id):
     line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
     comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
                                       line_number=line_number, line_text=line_text, revision_id=revision_id, parent_id=parent_id)
+    if comment is None:
+        abort(404)
     return redirect(url_for("resumes.detail", resume_id=resume_id,
                             _anchor=f"comment-{comment['id']}"), code=303)
 
@@ -220,6 +221,14 @@ def edit(comment_id):
                            section_limit=SECTION_LIMIT, values=values), status
 
 
+def discussion_url(resume_id, *, anchor=None):
+    """Return to Browse if this commenter has lost access to the discussion."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is not None and can_view(resume):
+        return url_for("resumes.detail", resume_id=resume_id, _anchor=anchor)
+    return url_for("resumes.feed")
+
+
 @bp.get("/comments/<int:comment_id>/delete")
 @login_required
 def confirm_delete(comment_id):
@@ -233,8 +242,7 @@ def confirm_delete(comment_id):
         label="Delete comment",
         message="This will permanently delete your comment.",
         delete_url=url_for("comments.delete", comment_id=comment_id),
-        cancel_url=url_for("resumes.detail", resume_id=comment["resume_id"],
-                           _anchor=f"comment-{comment_id}"),
+        cancel_url=discussion_url(comment["resume_id"], anchor=f"comment-{comment_id}"),
     )
 
 
@@ -246,10 +254,11 @@ def delete(comment_id):
     if comment is None or comment["is_deleted"]:
         abort(404)
     require_owner(comment["author_id"])
+    return_url = discussion_url(comment["resume_id"])
     if not database.delete_comment(comment_id):
         abort(404)
     flash("Comment deleted.")
-    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"]), code=303)
+    return redirect(return_url, code=303)
 
 
 @bp.get("/comments/<int:comment_id>/reply")
