@@ -4,5 +4,6 @@
 .env.*
 instance
 *.sqlite*
+backups/
 __pycache__
 *.pyc
