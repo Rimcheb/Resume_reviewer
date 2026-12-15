@@ -392,13 +392,153 @@ button:disabled {
     pointer-events: none;
 }
 
-.account-page .card {
-    padding: var(--space-4);
+body:has(.account-page) {
+    background: var(--color-tint);
+    --color-text: #09183c;
+    --color-primary: #0054dc;
 }
 
-.account-summary {
+body:has(.account-page) .app-bar {
+    width: min(100% - 2rem, 88rem);
+    font-size: 1.125rem;
+}
+
+body:has(.account-page) .brand {
+    font-size: var(--text-xl);
+}
+
+body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
+    background: var(--color-accent-surface);
+    color: var(--color-primary);
+}
+
+.account-page {
+    width: min(100% - 2rem, 84rem);
+    padding-block: clamp(1.5rem, 3vw, 3rem);
+    font-size: clamp(1rem, 1.3vw, 1.25rem);
+}
+
+.account-layout, .account-sidebar {
     display: grid;
+    gap: var(--space-6);
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 60rem) {
+    .account-layout {
+        grid-template-columns: minmax(0, 1.8fr) minmax(20rem, 1fr);
+    }
+}
+
+.account-page .card {
+    padding: clamp(1rem, 2vw, 1.875rem);
+    border-radius: var(--space-4);
+}
+
+.account-page h2 {
+    font-size: clamp(1.5rem, 2vw, 1.875rem);
+    margin-bottom: var(--space-6);
+}
+
+.reviewer-settings {
     gap: var(--space-2);
+}
+
+.reviewer-settings .note {
+    margin-bottom: var(--space-2);
+}
+
+.reviewer-settings .form-actions {
+    justify-content: space-between;
+    font-weight: 600;
+    margin-bottom: var(--space-2);
+}
+
+.reviewer-settings h2 {
+    margin: 0;
+}
+
+.account-page .note {
+    font-size: 0.875em;
+}
+
+.account-page input:not([type="checkbox"]), .account-page textarea {
+    padding-block: var(--space-2);
+}
+
+.review-preferences {
+    margin-block: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+}
+
+.review-preferences fieldset {
+    min-width: 0;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5em), 1fr));
+}
+
+.review-preferences legend, .posting-allowance h3 {
+    font-size: 1.1em;
+    font-weight: 750;
+    padding: 0;
+}
+
+.review-preferences label {
+    font-size: 0.95em;
+    font-weight: 400;
+}
+
+.activity-counts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-block: var(--space-6);
+    color: var(--color-text-muted);
+}
+
+.activity-counts div {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.activity-counts div + div {
+    border-left: 1px solid var(--color-border);
+    padding-left: 2em;
+}
+
+.activity-counts dd {
+    margin: 0;
+    font-size: 2em;
+    line-height: var(--line-height-tight);
+    font-weight: 750;
+    color: var(--color-text);
+}
+
+.posting-allowance {
+    background: var(--color-accent-surface);
+    padding: 1em;
+    border-radius: var(--space-4);
+}
+
+.account-page :is(button, .action) {
+    padding: 0.5em 1.35em;
+    border-radius: var(--space-4);
+}
+
+.posting-allowance .action, .account-sidebar details, .account-sidebar form {
+    margin-top: var(--space-4);
+}
+
+.account-sidebar summary {
+    cursor: pointer;
+}
+
+.account-sidebar summary.action {
+    background: var(--color-surface);
+    border-color: var(--color-input-border);
 }
 
 .submission-confirmation {

@@ -187,6 +187,11 @@ def update_display_name(user_id, display_name):
     return current_app.extensions["storage"].update_display_name(user_id, display_name)
 
 
+def update_profile(user_id, display_name, bio, review_fields):
+    """Save all validated reviewer profile settings in one transaction."""
+    return current_app.extensions["storage"].update_profile(user_id, display_name, bio, review_fields)
+
+
 def get_current_revision(resume_id):
     """Return the most recent snapshot after checking résumé access."""
     return current_app.extensions["storage"].get_current_revision(resume_id)
