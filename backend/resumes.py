@@ -9,17 +9,9 @@ from flask import Blueprint, abort, current_app, flash, g, make_response, redire
 
 from backend import database, resume_limits
 from backend.auth import login_required
-from backend.comments import (
-    COMMENT_LIMIT,
-    DEEP_REVIEW_SECONDS,
-    SECTION_LIMIT,
-    SECTIONS,
-    line_count,
-    resume_lines,
-    resume_version,
-    review_sections,
-    review_started,
-    timer_context,
+from backend.comments import DEEP_REVIEW_SECONDS, resume_version, review_started, timer_context
+from backend.review_rules import (
+    COMMENT_LIMIT, SECTION_LIMIT, SECTIONS, peer_review_parts, resume_lines, review_seconds,
 )
 from backend.uploads import UploadError, extract_upload, upload_size_error, upload_size_label
 from backend.models import FIELDS
@@ -167,25 +159,26 @@ def detail(resume_id):
     elapsed = None
     if g.user["id"] != resume["user_id"]:
         if request.method == "HEAD":
-            started = database.get_review_start(resume_id, g.user["id"])
+            started_at = database.get_review_start(resume_id, g.user["id"])
         else:
-            started = review_started(resume_id)
-            if started is None:
+            started_at = review_started(resume_id)
+            if started_at is None:
                 abort(404)
-        elapsed = 0 if started is None else int(time.time()) - started
+        elapsed = review_seconds(started_at, int(time.time())) or 0
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
-        parts = review_sections(comment["content"])
-        if parts is not None and comment["author_id"] != resume["user_id"]:
+        parts = peer_review_parts(resume, comment)
+        if parts is not None:
             reviews.append({"comment": comment, "parts": parts})
     just_submitted = g.user["id"] == resume["user_id"] and session.get("submitted_resume_id") == resume_id
+    lines = resume_lines(resume)
     page = render_template(
         "view_resume.html", resume=resume, comments=comments, reviews=reviews,
         just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
         current_revision=current_revision, claim=database.get_open_claim(resume_id), claim_hours=CLAIM_HOURS,
         comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
-        resume_lines=resume_lines(resume), line_count=line_count(resume), version=resume_version(resume),
+        resume_lines=lines, line_count=len(lines), version=resume_version(resume),
         deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
     )
     if just_submitted:
@@ -251,6 +244,9 @@ def claim(resume_id):
         abort(403)
     try:
         result = database.claim_review(resume_id, g.user["id"], CLAIM_HOURS)
+    except database.ReviewerAlreadyHasClaim:
+        flash("You already have an active review claim. Finish that review or wait for it to expire.")
+        return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     except database.ClaimUnavailable:
         return render_template("error.html", message="Could not save your claim. Please try again."), 503
     if result is None:

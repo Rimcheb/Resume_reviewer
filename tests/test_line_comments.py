@@ -4,7 +4,7 @@ import time
 import unittest
 from pathlib import Path
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 
 ANSWERS = {'clarity': 'Quantify this', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
@@ -12,9 +12,10 @@ ANSWERS = {'clarity': 'Quantify this', 'formatting': 'One page', 'role_fit': 'Ad
 
 class LineCommentTests(unittest.TestCase):
     def setUp(self):
+        """Seed a résumé and reviewers for testing feedback attached to particular lines."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -28,23 +29,28 @@ class LineCommentTests(unittest.TestCase):
             session['user_id'] = self.peer
 
     def version(self):
+        """Read the revision fingerprint embedded in the rendered review form."""
         page = self.client.get(f'/resumes/{self.resume}').get_data(as_text=True)
         return re.search(r'name="version" value="([^"]+)"', page).group(1)
 
     def post(self, line, version=None):
+        """Post the fixture review with the given line and optional revision fingerprint."""
         data = {**ANSWERS, 'line': line}
         if version is not None:
             data['version'] = version
         return self.client.post(f'/resumes/{self.resume}/comments', data=data)
 
     def edit_resume(self, content):
+        """Replace the résumé text in storage to simulate an edit by its owner."""
         with self.app.app_context():
             database.update_resume(self.resume, content, 'Research', '')
 
     def page(self):
+        """Render the current résumé page and return its HTML."""
         return self.client.get(f'/resumes/{self.resume}').get_data(as_text=True)
 
     def test_legacy_line_number_without_a_quote_stays_plain_text(self):
+        """Show an old line number as plain text when the comment has no stored quote."""
         with self.app.app_context():
             database.create_comment(self.resume, self.peer, 'Older feedback', line_number=2)
 
@@ -55,6 +61,7 @@ class LineCommentTests(unittest.TestCase):
             self.assertNotIn('href="#line-2"', page)
 
     def test_link_is_withheld_once_the_line_changes(self):
+        """Remove the jump link when the current line differs from the quoted text."""
         self.assertEqual(self.post('2', self.version()).status_code, 303)
         self.assertIn('href="#line-2">On line 2', self.page())
         self.edit_resume('Heading\nSummary\nSystems project\nSkills')   # owner inserts a line above
@@ -64,6 +71,7 @@ class LineCommentTests(unittest.TestCase):
         self.assertIn('which has changed since', self.page())
 
     def test_form_opened_before_an_edit_must_recheck_the_line(self):
+        """Ask a reviewer to recheck the line when the form predates the owner's edit."""
         stale = self.version()
         self.edit_resume('Heading\nSummary\nSystems project\nSkills')
         response = self.post('2', stale)
@@ -75,6 +83,7 @@ class LineCommentTests(unittest.TestCase):
         self.assertEqual(self.post('3', fresh).status_code, 303)
 
     def test_bad_line_values_keep_the_draft(self):
+        """Reject invalid line numbers and return the review text for correction."""
         for value in ('²', '0', '4', 'two', '1.5'):
             response = self.post(value, self.version())
             self.assertEqual(response.status_code, 400, value)
@@ -82,6 +91,7 @@ class LineCommentTests(unittest.TestCase):
             self.assertIn('Quantify this', response.get_data(as_text=True))
 
     def test_lines_use_pre_wrap_on_items_not_the_list(self):
+        """Preserve line whitespace on each résumé list item."""
         css = Path(self.app.static_folder, 'style.css').read_text()
         lines_rule = re.search(r'\.resume-review \.resume-lines \{([^}]*)\}', css).group(1)
         item_rule = re.search(r'\.resume-review \.resume-lines li \{([^}]*)\}', css).group(1)

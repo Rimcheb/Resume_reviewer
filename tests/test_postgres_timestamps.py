@@ -16,6 +16,7 @@ from backend.app import create_app
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "Set TEST_POSTGRES_URL for Postgres checks")
 class PostgresTimestampTests(unittest.TestCase):
     def setUp(self):
+        """Create an isolated Postgres schema for legacy timestamp fixtures."""
         url = make_url(os.environ["TEST_POSTGRES_URL"])
         self.admin = create_engine(url, hide_parameters=True)
         self.addCleanup(self.admin.dispose)
@@ -36,15 +37,18 @@ class PostgresTimestampTests(unittest.TestCase):
         self.run_command("init-db")
 
     def drop_schema(self):
+        """Remove the schema created for this test after its database work is done."""
         with self.admin.begin() as connection:
             connection.execute(DropSchema(self.schema, cascade=True))
 
     def run_command(self, name):
+        """Run a Flask database command and require it to finish successfully."""
         result = self.app.test_cli_runner().invoke(args=[name])
         self.assertEqual(result.exit_code, 0, result.exception or result.output)
 
     @patch("backend.review_credits.FREE_POSTS", 3)
     def test_legacy_text_upgrade_preserves_instants_and_database_order(self):
+        """Convert legacy timestamp text while preserving instants and chronological order."""
         with self.app.app_context():
             owner = database.create_user("owner@example.com", "owner-hash")["id"]
             reviewer = database.create_user("reviewer@example.com", "reviewer-hash")["id"]

@@ -60,6 +60,21 @@ class ReviewDeadlineTests(unittest.TestCase):
         self.client.post(f'/resumes/{self.resume}/comments', data=REVIEW)
         self.assertEqual((self.reliability()['done'], self.reliability()['expired']), (1, 0))
 
+    def test_active_claim_limits_reviewer_until_the_review_is_posted(self):
+        """Keep a second résumé available until the first claim is finished."""
+        with self.app.app_context():
+            second = database.create_resume(self.other, "Second résumé", "Research", "")["id"]
+        self.assertEqual(self.client.post(f"/resumes/{self.resume}/claim").status_code, 303)
+        denied = self.client.post(f"/resumes/{second}/claim", follow_redirects=True)
+        self.assertIn("You already have an active review claim", denied.text)
+        with self.app.app_context():
+            self.assertIsNone(database.get_open_claim(second))
+            self.assertIn(second, [resume["id"] for resume in database.list_resumes(viewer_id=self.owner)])
+        self.assertEqual(self.client.post(f"/resumes/{self.resume}/comments", data=REVIEW).status_code, 303)
+        self.assertEqual(self.client.post(f"/resumes/{second}/claim").status_code, 303)
+        with self.app.app_context():
+            self.assertEqual(database.get_open_claim(second)["reviewer_id"], self.peer)
+
     def test_competing_claim_gets_already_claimed_not_500(self):
         locker = sqlite3.connect(self.path, isolation_level=None)
         locker.execute('BEGIN IMMEDIATE')                     # another claim holds the write lock

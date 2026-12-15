@@ -31,6 +31,7 @@ def upload_size_error():
 class UploadError(ValueError):
     """A recoverable import error, safe to show without internal parser details."""
     def __init__(self, message, status=400):
+        """Store the message and HTTP status for an upload error."""
         super().__init__(message)
         self.status = status
 

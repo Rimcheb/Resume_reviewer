@@ -6,6 +6,7 @@ from backend import database, sqlite_storage
 
 
 def main():
+    """Initialize empty feedback storage and leave a ready database intact."""
     app = create_app()
     with app.app_context():
         if database.is_ready():

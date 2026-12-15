@@ -12,6 +12,7 @@ class Page(HTMLParser):
     """Read actual form controls so tests submit only fields the UI exposes."""
 
     def __init__(self, html):
+        """Initialize the HTML parser's collections for forms, fields, and links."""
         super().__init__()
         self.forms = {}
         self.links = set()
@@ -21,6 +22,7 @@ class Page(HTMLParser):
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
+        """Capture form controls, option values, and links from opening tags."""
         attrs = dict(attrs)
         if tag == 'form':
             self.current = {'fields': {}, 'choices': {}}
@@ -41,10 +43,12 @@ class Page(HTMLParser):
                     self.current['choices'][self.select].append(self.option)
 
     def handle_data(self, data):
+        """Use an option's visible text when the HTML supplies no explicit value."""
         if self.current is not None and self.select and self.option is None and data.strip():
             self.current['choices'][self.select].append(data.strip())
 
     def handle_endtag(self, tag):
+        """Clear parser state when the current form, select, or option ends."""
         if tag == 'form':
             self.current = None
         elif tag == 'select':
@@ -55,16 +59,19 @@ class UIFormTests(unittest.TestCase):
     setUp = AuthTests.setUp
 
     def page(self, path):
+        """Load a page successfully and parse its visible controls."""
         response = self.client.get(path)
         self.assertEqual(response.status_code, 200)
         return Page(response.get_data(as_text=True))
 
     def submit_form(self, page, action, values):
+        """Submit the fields rendered by a form with the supplied user values."""
         fields = page.forms[action]['fields']
         self.assertTrue(values.keys() <= fields.keys(), 'A required field is missing from the UI')
         return self.client.post(action, data={**fields, **values})
 
     def test_registration_submission_and_filter_use_visible_controls(self):
+        """Drive registration, résumé submission, and filtering through rendered forms."""
         credentials = {'display_name': 'Taylor', 'email': 'taylor@example.com',
                        'password': 'long-test-password'}
         self.assertEqual(self.submit_form(self.page('/register'), '/register', credentials).status_code, 303)
@@ -90,6 +97,7 @@ class UIFormTests(unittest.TestCase):
         self.assertEqual(self.client.get('/account').status_code, 302)
 
     def test_owner_and_reviewer_keep_their_own_actions(self):
+        """Show each discussion action only to the owner or reviewer who may use it."""
         with self.app.app_context():
             owner = database.create_user('owner@example.com', 'unused', 'Alex')
             peer = database.create_user('peer@example.com', 'unused', 'Sam')

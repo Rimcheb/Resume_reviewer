@@ -5,17 +5,18 @@ import unittest
 from pathlib import Path
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database
 
 class StorageTests(unittest.TestCase):
     def test_failed_backup_leaves_no_file_and_can_be_retried(self):
+        """Clean up an incomplete backup so the same destination can be used on retry."""
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'source.sqlite'
             destination = Path(folder) / 'backup.sqlite'
             invalid_contents = b'Invalid SQLite fixture'
             source.write_bytes(invalid_contents)
-            app = create_app({'TESTING': True, 'SECRET_KEY': 'test-only',
+            app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test-only',
                               'DATABASE': str(source), 'DATABASE_URL': None})
             try:
                 runner = app.test_cli_runner()
@@ -40,9 +41,10 @@ class StorageTests(unittest.TestCase):
                 app.extensions['database_engine'].dispose()
 
     def test_explicit_initialization_preserves_existing_rows_and_constraints(self):
+        """Require explicit storage setup and keep existing records and constraints intact."""
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'db.sqlite'
-            app=create_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
+            app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
             try:
                 self.assertFalse(path.exists())
                 runner=app.test_cli_runner()

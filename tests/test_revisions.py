@@ -9,20 +9,20 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend import database, sqlite_storage
 from backend.models import ResumeRevision
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+from helpers import DiscussionFixture
 
 
-class RevisionTests(unittest.TestCase):
-    setUp = Fixture.setUp
-    login = Fixture.login
+class RevisionTests(DiscussionFixture, unittest.TestCase):
 
     def post_comment(self, content, revision_id):
+        """Submit a comment against the supplied résumé version and line."""
         page = self.client.get(f'/resumes/{self.resume["id"]}').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         return self.client.post(f'/resumes/{self.resume["id"]}/comments', data={
             'comment': content, 'revision_id': revision_id, 'csrf_token': token})
 
     def test_stale_open_page_comment_keeps_reviewed_revision(self):
+        """Link feedback from a stale page to the revision the commenter saw."""
         page = self.client.get(f'/resumes/{self.resume["id"]}').get_data(as_text=True)
         viewed = int(re.search(r'name="revision_id" value="(\d+)"', page).group(1))
         with self.app.app_context():
@@ -41,6 +41,7 @@ class RevisionTests(unittest.TestCase):
         self.assertNotIn('Post comment', old)
 
     def test_peer_review_from_open_form_links_to_text_seen_before_owner_edit(self):
+        """Pin a peer review to the version visible before the owner edits the résumé."""
         peer = self.app.test_client()
         with peer.session_transaction() as session:
             session['user_id'] = self.peer['id']
@@ -85,6 +86,7 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(review['line_text'], 'Resume text')
 
     def test_history_and_replies_follow_current_private_audience(self):
+        """Apply the résumé's current sharing rules to its history and reply thread."""
         resume_id = self.resume['id']
         with self.app.app_context():
             revision = database.get_current_revision(resume_id)
@@ -108,6 +110,7 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(self.client.get(page).status_code, 404)
 
     def test_noop_edits_do_not_create_versions_and_context_changes_do(self):
+        """Skip a duplicate version on an unchanged save and record changed review context."""
         with self.app.app_context():
             original = database.get_current_revision(self.resume['id'])
             database.update_resume(self.resume['id'], 'Resume text', 'Software', '')
@@ -117,6 +120,7 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(database.get_revision(self.resume['id'], original['id'])['feedback_request'], '')
 
     def test_cross_resume_or_invalid_revision_rejected(self):
+        """Reject unknown versions and versions belonging to a different résumé."""
         with self.app.app_context():
             other = database.create_resume(self.peer['id'], 'Other résumé', 'Finance', '')
             foreign = database.get_current_revision(other['id'])['id']
@@ -127,6 +131,7 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(anonymous.get(f'/resumes/{other["id"]}/revisions/{foreign}').status_code, 302)
 
     def test_validation_retry_preserves_revision_and_comment_edit_does_not_move_it(self):
+        """Preserve the reviewed version on form retry and later comment edits."""
         with self.app.app_context():
             viewed = database.get_current_revision(self.resume['id'])['id']
         retry = self.post_comment('', viewed).get_data(as_text=True)
@@ -139,6 +144,7 @@ class RevisionTests(unittest.TestCase):
             self.assertEqual(database.get_comment_by_id(comment['id'])['revision_id'], viewed)
 
     def test_deletion_removes_versions_and_comment_associations(self):
+        """Remove saved revisions and their comment associations when a résumé is deleted."""
         with self.app.app_context():
             viewed = database.get_current_revision(self.resume['id'])['id']
             database.create_comment(self.resume['id'], self.peer['id'], 'Feedback', revision_id=viewed)
@@ -148,6 +154,7 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(self.client.get(f'/resumes/{self.resume["id"]}/revisions/{viewed}').status_code, 404)
 
     def test_v4_migration_keeps_old_comment_versions_unknown(self):
+        """Leave revision references unknown for legacy comments during the version-four upgrade."""
         with closing(sqlite3.connect(self.path)) as conn:
             conn.execute("""CREATE TABLE comments_v4 (
                 id INTEGER PRIMARY KEY, resume_id INTEGER NOT NULL REFERENCES resumes(id),
@@ -173,6 +180,7 @@ class RevisionTests(unittest.TestCase):
             self.assertNotIn('resume_revisions', [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")])
 
     def test_failed_snapshot_rolls_back_resume_edit(self):
+        """Roll back the résumé edit if storing its previous version fails."""
         with self.app.app_context():
             before = database.get_current_revision(self.resume['id'])
             with patch('backend.sqlite_storage.snapshot', side_effect=SQLAlchemyError('test failure')):
@@ -180,6 +188,3 @@ class RevisionTests(unittest.TestCase):
                     database.update_resume(self.resume['id'], 'Must roll back', 'Software', '')
             self.assertEqual(database.get_resume_by_id(self.resume['id'])['content'], 'Resume text')
             self.assertEqual(database.get_current_revision(self.resume['id'])['id'], before['id'])
-
-
-del Fixture

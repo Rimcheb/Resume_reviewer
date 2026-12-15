@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from backend import review_credits
-from backend.database import ClaimUnavailable
+from backend.database import ClaimUnavailable, ReviewerAlreadyHasClaim
 from backend.fields import normalize_field, postgres_field
 from backend.models import Base, Comment, CommentRating, Resume, ResumeRevision, ReviewClaim, ReviewCredit, ReviewStart, User
 from backend.sqlite_upgrade import (
@@ -35,6 +35,13 @@ def configure_connection(connection, connection_record):
     # Use the same lowercase rules as other storage implementations.
     connection.create_function("lowercase", 1, str.lower)
     connection.create_function("canonical_field", 1, normalize_field, deterministic=True)
+
+
+def enable_feedback_wal(connection, connection_record):
+    """Let the feedback service commit while the web request still reads SQLite."""
+    mode = connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+    if mode.lower() != "wal":
+        raise RuntimeError("The separate feedback service needs SQLite WAL or PostgreSQL.")
 
 
 def begin_transaction(connection):
@@ -90,6 +97,9 @@ def init_app(app):
     else:
         url = URL.create("sqlite", database=str(Path(app.config["DATABASE"]).resolve()))
         engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+        if app.config.get("FEEDBACK_API_URL"):
+            # Journal mode persists on the file. Set it before the first read transaction.
+            event.listen(engine, "first_connect", enable_feedback_wal)
         event.listen(engine, "connect", configure_connection)
         event.listen(engine, "begin", begin_transaction)
         app.cli.add_command(upgrade_db_command)
@@ -686,16 +696,17 @@ def get_open_claim(resume_id):
 
 
 def claim_review(resume_id, reviewer_id, hours):
-    """Expire overdue claims, then open one due in `hours`, in one transaction.
+    """Free expired claims for the reviewer or résumé and reserve a new claim atomically.
 
-    Returns None for a confirmed open claim. A busy or unavailable database can be retried.
+    Returns None when the résumé is already claimed. Raises ReviewerAlreadyHasClaim
+    when the reviewer is already working on a claim.
     """
     db = get_db()
     db.rollback()  # End the request's read transaction before competing for the write lock.
     try:
         db.execute(update(ReviewClaim).where(
-            ReviewClaim.resume_id == resume_id, ReviewClaim.status == "open",
-            ReviewClaim.due_at < claim_time(),
+            ReviewClaim.status == "open", ReviewClaim.due_at < claim_time(),
+            (ReviewClaim.resume_id == resume_id) | (ReviewClaim.reviewer_id == reviewer_id),
         ).values(status="expired"))
         claim = ReviewClaim(resume_id=resume_id, reviewer_id=reviewer_id,
                             due_at=claim_time(hours))
@@ -706,6 +717,12 @@ def claim_review(resume_id, reviewer_id, hours):
         db.commit()
     except IntegrityError:
         db.rollback()
+        active = db.scalar(select(ReviewClaim.id).where(
+            ReviewClaim.reviewer_id == reviewer_id, ReviewClaim.status == "open",
+            ReviewClaim.due_at >= claim_time(),
+        ))
+        if active is not None:
+            raise ReviewerAlreadyHasClaim() from None
         if get_open_claim(resume_id) is not None:
             return None
         raise ClaimUnavailable() from None
@@ -779,6 +796,23 @@ def update_display_name(user_id, display_name):
     return True
 
 
+def update_profile(user_id, display_name, bio, review_fields):
+    """Save all validated reviewer profile settings in one transaction."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.display_name = display_name
+        user.expertise_bio = bio
+        user.review_fields = "\n".join(review_fields)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return True
+
+
 def snapshot(resume):
     """Copy the résumé and its feedback request as they appear now."""
     return ResumeRevision(
@@ -827,3 +861,17 @@ def update_expertise_bio(user_id, bio):
         db.rollback()
         raise
     return True
+
+
+def replace_password(user_id, expected_hash, new_hash):
+    """Only one concurrent use of a recovery code can replace the expected hash."""
+    db = get_db()
+    try:
+        result = db.execute(update(User).where(
+            User.id == user_id, User.password_hash == expected_hash
+        ).values(password_hash=new_hash))
+        db.commit()
+        return result.rowcount == 1
+    except Exception:
+        db.rollback()
+        raise

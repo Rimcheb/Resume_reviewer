@@ -94,8 +94,8 @@ class Comment(Base):
 class ReviewClaim(Base):
     """A reviewer's promise to review a resume within 48 hours.
 
-    status is open, done (reviewed in time) or expired (missed the deadline). The partial
-    unique index lets each resume have only one open claim at a time.
+    Status is open, done (reviewed in time) or expired (missed the deadline).
+    The partial unique indexes allow one open claim per résumé and per reviewer.
     """
 
     __tablename__ = "review_claims"
@@ -108,6 +108,8 @@ class ReviewClaim(Base):
     __table_args__ = (
         CheckConstraint("status IN ('open', 'done', 'expired')"),
         Index("ix_review_claims_one_open", "resume_id", unique=True,
+              sqlite_where=text("status = 'open'"), postgresql_where=text("status = 'open'")),
+        Index("ix_review_claims_one_open_per_reviewer", "reviewer_id", unique=True,
               sqlite_where=text("status = 'open'"), postgresql_where=text("status = 'open'")),
         Index("ix_review_claims_reviewer", "reviewer_id", "status"),
     )
