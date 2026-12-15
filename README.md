@@ -45,6 +45,26 @@ Then open **http://127.0.0.1:5001/register** and register an account.
 - `COOKIE_SECURE=false` is for local `http://` only. Keep the default (secure cookies) on a real HTTPS host.
 - See [.env.example](.env.example) for all settings, including `DATABASE_PATH`.
 
+### Optional fictional data for local rehearsal
+
+Start from a **new, disposable local SQLite database** with no deployment
+settings. Follow Quick start through `init-db`, then run the following before
+starting the server. Use the same Python interpreter and environment throughout.
+
+```sh
+python -m flask --app app seed-demo
+```
+
+Sign in as `jordan@example.com`, `casey@example.com` or `sam@example.com`
+with the public example password `fictional-demo-only`. Each account has a
+résumé, a peer review, a follow-up and a rating. These fictional examples
+are for local rehearsal only. Never expose this database on a public host.
+
+Repeating the command skips existing demo accounts. It refuses non-demo
+accounts, including matching addresses with a different password, Postgres and
+split-service configurations. Use a separate fresh folder if you need a blank
+signup flow. Keep existing databases intact.
+
 ### Or run it with Docker
 
 With Docker Desktop running, the app, a feedback API and a Postgres database start as three

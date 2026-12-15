@@ -8,6 +8,7 @@ from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from backend.feedback_client import FeedbackUnavailable
+from backend.demo import seed_demo
 
 from backend import auth, comments, database, resume_limits, resumes, ratings, sqlite_storage
 from backend.rich_text import render_content
@@ -124,6 +125,7 @@ def create_app(config=None):
         raise RuntimeError("Set DATABASE_URL to a persistent Postgres database on Vercel.")
 
     database.init_app(application)
+    application.cli.add_command(seed_demo)
     application.before_request(allow_uploads)
     CSRFProtect(application)
     application.register_error_handler(CSRFError, csrf_error)
