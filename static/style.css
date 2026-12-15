@@ -392,32 +392,6 @@ button:disabled {
     pointer-events: none;
 }
 
-body:has(.account-page) {
-    background: var(--color-tint);
-    --color-text: #09183c;
-    --color-primary: #0054dc;
-}
-
-body:has(.account-page) .app-bar {
-    width: min(100% - 2rem, 88rem);
-    font-size: 1.125rem;
-}
-
-body:has(.account-page) .brand {
-    font-size: var(--text-xl);
-}
-
-body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
-    background: var(--color-accent-surface);
-    color: var(--color-primary);
-}
-
-.account-page {
-    width: min(100% - 2rem, 84rem);
-    padding-block: clamp(1.5rem, 3vw, 3rem);
-    font-size: clamp(1rem, 1.3vw, 1.25rem);
-}
-
 .account-layout, .account-sidebar {
     display: grid;
     gap: var(--space-6);
@@ -429,16 +403,6 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
     .account-layout {
         grid-template-columns: minmax(0, 1.8fr) minmax(20rem, 1fr);
     }
-}
-
-.account-page .card {
-    padding: clamp(1rem, 2vw, 1.875rem);
-    border-radius: var(--space-4);
-}
-
-.account-page h2 {
-    font-size: clamp(1.5rem, 2vw, 1.875rem);
-    margin-bottom: var(--space-6);
 }
 
 .reviewer-settings {
@@ -459,10 +423,6 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
     margin: 0;
 }
 
-.account-page .note {
-    font-size: 0.875em;
-}
-
 .account-page input:not([type="checkbox"]), .account-page textarea {
     padding-block: var(--space-2);
 }
@@ -481,7 +441,7 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5em), 1fr));
 }
 
-.review-preferences legend, .posting-allowance h3 {
+.review-preferences legend {
     font-size: 1.1em;
     font-weight: 750;
     padding: 0;
@@ -495,7 +455,7 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
 .activity-counts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    margin-block: var(--space-6);
+    margin-block: var(--space-4);
     color: var(--color-text-muted);
 }
 
@@ -511,7 +471,7 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
 
 .activity-counts dd {
     margin: 0;
-    font-size: 2em;
+    font-size: var(--text-xl);
     line-height: var(--line-height-tight);
     font-weight: 750;
     color: var(--color-text);
@@ -519,12 +479,7 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
 
 .posting-allowance {
     background: var(--color-accent-surface);
-    padding: 1em;
-    border-radius: var(--space-4);
-}
-
-.account-page :is(button, .action) {
-    padding: 0.5em 1.35em;
+    padding: var(--space-3);
     border-radius: var(--space-4);
 }
 
@@ -534,11 +489,6 @@ body:has(.account-page) .app-nav a[aria-current="page"]:not(:hover) {
 
 .account-sidebar summary {
     cursor: pointer;
-}
-
-.account-sidebar summary.action {
-    background: var(--color-surface);
-    border-color: var(--color-input-border);
 }
 
 .submission-confirmation {
