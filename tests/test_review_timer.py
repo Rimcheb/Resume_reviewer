@@ -94,12 +94,12 @@ class ReviewTimerTests(unittest.TestCase):
     def test_two_submissions_can_consume_the_same_timer_only_once(self):
         self.open_minutes_ago(6)
         checked_timer = Barrier(2, timeout=15)
-        original_timing = database.get_review_start
+        get_review_start = database.get_review_start
 
         def wait_after_read(resume_id, reviewer_id):
-            timing = original_timing(resume_id, reviewer_id)
+            started_at = get_review_start(resume_id, reviewer_id)
             checked_timer.wait()
-            return timing
+            return started_at
 
         def submit(_):
             client = self.app.test_client()

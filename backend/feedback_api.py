@@ -233,16 +233,18 @@ def create_app(config=None):
             abort(400)
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        started = spent = None
+        started_at = spent = None
         if requires_review_template(resume, g.user["id"], parent_id):
-            started = database.get_review_start(resume_id, g.user["id"])
-            spent = review_seconds(started, int(time.time()))
             if number is None or not is_valid_structured_review(content):
                 abort(400)
+            started_at = database.get_review_start(resume_id, g.user["id"])
+            spent = review_seconds(started_at, int(time.time()))
             if review_wait_error(spent):
                 return {"error": "Bad Request", "code": database.REVIEW_TIMER_NOT_READY}, 400
-        comment = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
-                                          review_started_at=started, revision_id=revision_id, parent_id=parent_id)
+        comment = database.create_comment(
+            resume_id, g.user["id"], content, spent, number, quote,
+            revision_id=revision_id, parent_id=parent_id, review_started_at=started_at,
+        )
         if comment is None:
             existing_resume(resume_id)  # A concurrent deletion takes precedence over a timer conflict.
             abort(409)

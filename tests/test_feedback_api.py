@@ -228,7 +228,7 @@ class FeedbackAPITests(unittest.TestCase):
 
         for invalid in invalid_content:
             result = self.call('POST', path, {**review, 'content': invalid}, self.peer)
-            self.assertEqual(result.status_code, 400)
+            self.assertEqual((result.status_code, result.json), (400, {'error': 'Bad Request'}))
             self.assertEqual(self.call('GET', path, user=self.peer).json, [])
             with self.app.app_context():
                 self.assertEqual(database.get_review_start(resume_id, peer_id), started)
