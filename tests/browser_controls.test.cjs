@@ -21,33 +21,60 @@ function eventTarget(properties = {}) {
     }, properties);
 }
 
-test("the review timer unlocks the button and announces the target", () => {
+test("a resumed review unlocks at the scheduled minimum and announces changes", () => {
     let now = 10000;
-    let tick;
+    const scheduled = [];
+    function schedule(callback, delay, repeats = false) {
+        scheduled.push({ callback, delay, repeats, at: now + delay });
+        scheduled.sort((a, b) => a.at - b.at);
+    }
+    function advance(milliseconds) {
+        const end = now + milliseconds;
+        while (scheduled[0]?.at <= end) {
+            const { callback, delay, repeats, at } = scheduled.shift();
+            now = at;
+            if (repeats) schedule(callback, delay, true);
+            callback();
+        }
+        now = end;
+    }
+
     const button = {};
+    let message = "";
+    let announcements = 0;
     const timer = {
         dataset: { elapsed: "299", min: "300", target: "900" },
-        closest: () => ({ querySelector: () => button })
+        closest: () => ({ querySelector: () => button }),
+        get textContent() { return message; },
+        set textContent(value) {
+            message = value;
+            announcements += 1;
+        }
     };
     runScript("review_timer.js", {
         Date: { now: () => now },
         document: { getElementById: () => timer },
-        setInterval: callback => { tick = callback; }
+        setTimeout: schedule,
+        setInterval: (callback, delay) => schedule(callback, delay, true)
     });
 
     assert.equal(button.disabled, true);
     assert.match(timer.textContent, /Post available/);
-    now += 1000;
-    tick();
+    advance(999);
+    assert.equal(button.disabled, true);
+    assert.equal(announcements, 1);
+    advance(1);
     assert.equal(button.disabled, false);
     assert.match(timer.textContent, /15-minute target/);
+    assert.equal(announcements, 2);
 
-    now += 600000;
-    tick();
+    advance(15000);
+    assert.equal(announcements, 2);
+    advance(585000);
     assert.match(timer.textContent, /15-minute target reached/);
 });
 
-test("upload controls reject oversized files and preserve the paste mode", () => {
+test("upload controls describe the size error only while it applies", () => {
     const limit = 2 * 1024 * 1024;
     const form = eventTarget();
     const warning = { id: "file-too-big", hidden: true };
@@ -70,28 +97,35 @@ test("upload controls reject oversized files and preserve the paste mode", () =>
     const window = eventTarget();
     const controls = { "resume_file": file, "file-too-big": warning, "mode-upload": upload, "mode-paste": paste };
     runScript("upload_limit.js", { document: { getElementById: id => controls[id] }, window });
-
-    file.files = [{ size: limit }];
-    file.dispatch("change");
     assert.equal(warning.hidden, true);
-    assert.equal(file.files.length, 1);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note");
 
     file.files = [{ size: limit + 1 }];
     file.dispatch("change");
     assert.equal(warning.hidden, false);
     assert.equal(file.files.length, 0);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note file-too-big");
+
+    file.files = [{ size: limit }];
+    file.dispatch("change");
+    assert.equal(warning.hidden, true);
+    assert.equal(file.files.length, 1);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note");
 
     // A restored file selection can reach submit without a change event.
     file.files = [{ size: limit + 1 }];
     let prevented = false;
     form.dispatch("submit", { preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note file-too-big");
 
     paste.checked = true;
     paste.dispatch("change");
     assert.equal(file.disabled, true);
     assert.equal(warning.hidden, true);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note");
     paste.checked = false;
     window.dispatch("pageshow");
     assert.equal(file.disabled, false);
+    assert.equal(file.getAttribute("aria-describedby"), "resume-file-note");
 });
