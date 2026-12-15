@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, parse_qs
 
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, session, url_for
 
-from backend import database
+from backend import database, resume_limits
 from backend.auth import login_required
 from backend.comments import (
     COMMENT_LIMIT,
@@ -21,21 +21,20 @@ from backend.comments import (
     review_started,
     timer_context,
 )
-from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
+from backend.uploads import UploadError, extract_upload, upload_size_error, upload_size_label
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
 from backend.review_credits import remaining_posts
-from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
+from backend.rich_text import HTML_LIMIT, prepare_content, redact_formatted, text_length_error
 
 bp = Blueprint("resumes", __name__)
 
-RESUME_LIMIT = TEXT_LIMIT
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
 
-# Bounded repeats (RFC length limits) keep matching linear on 20,000-character input.
+# Bounded repeats (RFC length limits) keep matching linear on long input.
 EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")
 # (555) 123-4567, 555.123.4567, +1 555 123 4567, + then 3-6 digit groups (+44 20 7946 0958),
 # or compact +442079460958. Separators never include a line break, so a date range on the
@@ -58,8 +57,8 @@ def redact(text):
 
 def submission_error(content, target_field, feedback_request, content_format="plain"):
     """Return the first input problem, or None when the submission is valid."""
-    if content_format == "plain" and (not content.strip() or len(content) > RESUME_LIMIT):
-        return f"Enter resume text with 1 to {RESUME_LIMIT:,} characters."
+    if content_format == "plain" and (not content.strip() or len(content) > resume_limits.RESUME_LIMIT):
+        return text_length_error()
     if target_field not in FIELDS:
         return "Choose a target field from the list."
     if len(feedback_request) > FEEDBACK_LIMIT:
@@ -105,10 +104,11 @@ def submission_form(content="", target_field="", feedback_request="", error=None
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume, content_format=content_format,
-        resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
+        resume_limit=resume_limits.RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
         html_limit=HTML_LIMIT, preview_content=preview_content,
         preview_feedback=redact(feedback_request) if preview_content is not None else None,
-        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
+        max_upload_bytes=resume_limits.MAX_UPLOAD_BYTES, upload_size_label=upload_size_label(),
+        too_big=upload_size_error(), input_mode=input_mode,
     )
 
 
@@ -145,6 +145,9 @@ def create():
         g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
         share_token=chosen_share_token(), content_format=content_format,
     )
+    if resume is None:
+        return submission_form(content, target_field, feedback_request, NEED_REVIEW,
+                               content_format=content_format, input_mode="paste"), 403
     session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
@@ -366,9 +369,10 @@ def review_upload(upload, resume=None):
     if not content.strip():
         return submission_form(pasted, target, feedback,
             "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume, original_format), 400
-    if len(content) > RESUME_LIMIT:
+    if len(content) > resume_limits.RESUME_LIMIT:
         return submission_form(pasted, target, feedback,
-            "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume, original_format), 400
+            f"The extracted résumé exceeds {resume_limits.RESUME_LIMIT:,} characters. "
+            "Use a shorter document or paste the relevant text.", resume, original_format), 400
     flash("File imported. Review the extracted text below, remove private details, and submit when ready. Nothing has been saved yet.")
     return submission_form(content, target, feedback, resume=resume, input_mode="paste")
 
