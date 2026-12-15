@@ -229,15 +229,21 @@ def create_app(config=None):
             abort(400)
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        spent = None
+        started_at = spent = None
         if requires_review_template(resume, g.user["id"], parent_id):
+            if number is None or not is_valid_structured_review(content):
+                abort(400)
             started_at = database.get_review_start(resume_id, g.user["id"])
             spent = review_seconds(started_at, int(time.time()))
-            if number is None or not is_valid_structured_review(content) or review_wait_error(spent):
-                abort(400)
-        created = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
-                                          revision_id=revision_id, parent_id=parent_id)
-        return jsonify(created), 201, {"Location": url_for("comment", comment_id=created["id"])}
+            if review_wait_error(spent):
+                return {"error": "Bad Request", "code": database.REVIEW_TIMER_NOT_READY}, 400
+        comment = database.create_comment(
+            resume_id, g.user["id"], content, spent, number, quote,
+            revision_id=revision_id, parent_id=parent_id, review_started_at=started_at,
+        )
+        if comment is None:
+            abort(409)
+        return jsonify(comment), 201, {"Location": url_for("comment", comment_id=comment["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

@@ -58,7 +58,7 @@ def line_error(value, resume, required):
 @bp.post("/resumes/<int:resume_id>/comments")
 @login_required
 def create(resume_id):
-    """Save a review from the template, or a free-text follow-up from the resume owner."""
+    """Save a structured review, an owner follow-up, or a direct reply."""
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
@@ -71,7 +71,9 @@ def create(resume_id):
     parent = database.get_comment_by_id(parent_id) if parent_id is not None else None
     if parent_id is not None and (parent is None or parent["resume_id"] != resume_id or parent["is_deleted"] or parent["parent_id"] is not None):
         abort(400)
-    spent = None
+    started_at = spent = None
+    line = request.form.get("line", "")
+    reopen_resume = False
     is_review = requires_review_template(resume, g.user["id"], parent_id)
     raw_revision = parent["revision_id"] if parent else request.form.get("revision_id", "")
     revision_id = None
@@ -84,7 +86,7 @@ def create(resume_id):
         reviewed = database.get_revision(resume_id, revision_id)
         if reviewed is None:
             abort(400)
-    line_number, line_problem = line_error(request.form.get("line", ""), reviewed, required=is_review)
+    line_number, line_problem = line_error(line, reviewed, required=is_review)
     if not is_review:  # follow-ups and direct replies use free text
         content = request.form.get("comment", "")
         error = comment_error(content)
@@ -95,21 +97,44 @@ def create(resume_id):
     error = error or line_problem
     if error is None and is_review:
         error = review_wait_error(spent)
-    if error is not None:
-        # Keep the draft and countdown so a reviewer can try again.
-        return render_template("comment_form.html", resume=resume, content=content or "",
-                               error=error, comment_limit=COMMENT_LIMIT, comment=None,
-                               sections=SECTIONS if is_review else None,
-                               section_limit=SECTION_LIMIT, values=request.form,
-                               revision_id=revision_id or "", parent_id=parent_id, parent=parent,
-                               line=request.form.get("line", ""), line_count=line_count(reviewed),
-                               line_required=is_review, version=resume_version(reviewed),
-                               **timer_context(spent)), 400
-    line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
-    comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
-                                      line_number=line_number, line_text=line_text, revision_id=revision_id, parent_id=parent_id)
-    return redirect(url_for("resumes.detail", resume_id=resume_id,
-                            _anchor=f"comment-{comment['id']}"), code=303)
+        reopen_resume = spent is None
+    if error is None:
+        line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
+        try:
+            comment = database.create_comment(
+                resume_id, g.user["id"], content, review_seconds=spent,
+                line_number=line_number, line_text=line_text, revision_id=revision_id,
+                parent_id=parent_id, review_started_at=started_at,
+            )
+        except database.CommentRejected:
+            error = "Check your comment and try posting this draft again."
+            if line_number is not None and revision_id is None:
+                current_resume = database.get_resume_by_id(resume_id)
+                if current_resume is None:
+                    abort(404)
+                require_viewer(current_resume)
+                current_lines = resume_lines(current_resume)
+                if line_number > len(current_lines) or current_lines[line_number - 1] != line_text:
+                    line = ""
+                    reopen_resume = True
+                    error = "The resume changed while you were posting. Check it and choose the line again."
+                resume = reviewed = current_resume
+        else:
+            if comment is not None:
+                return redirect(url_for("resumes.detail", resume_id=resume_id,
+                                        _anchor=f"comment-{comment['id']}"), code=303)
+            error = review_wait_error(None) if is_review else "The comment could not be saved. Try again."
+            reopen_resume = is_review
+            spent = None
+    # Keep the draft, its context, and any still-active countdown.
+    return render_template("comment_form.html", resume=resume, content=content or "",
+                           error=error, comment_limit=COMMENT_LIMIT, comment=None,
+                           sections=SECTIONS if is_review else None,
+                           section_limit=SECTION_LIMIT, values=request.form,
+                           revision_id=revision_id or "", parent_id=parent_id, parent=parent,
+                           line=line, line_count=line_count(reviewed), reopen_resume=reopen_resume,
+                           line_required=is_review, version=resume_version(reviewed),
+                           **timer_context(spent)), 400
 
 
 @bp.route("/comments/<int:comment_id>/edit", methods=["GET", "POST"])

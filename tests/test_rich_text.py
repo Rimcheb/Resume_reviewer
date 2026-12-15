@@ -3,6 +3,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from unittest.mock import patch
 from backend import database
 from backend.rich_text import prepare_content, render_content
 from backend.sqlite_upgrade import upgrade_db
@@ -84,6 +85,17 @@ class RichTextTests(unittest.TestCase):
         self.assertEqual(self.submit('<p>Example</p>', path=f'/resumes/{self.resume["id"]}/edit').status_code, 303)
         self.login(self.peer['id'])
         self.assertEqual(self.submit('<p>Forbidden</p>', path=f'/resumes/{self.resume["id"]}/edit').status_code, 403)
+
+    def test_plain_and_formatted_length_errors_use_the_shared_limit(self):
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        text = 'x' * 1235
+        with patch('backend.resume_limits.RESUME_LIMIT', 1234):
+            for content_format, content in (('plain', text), ('html', f'<p>{text}</p>')):
+                with self.subTest(content_format=content_format):
+                    response = self.submit(content, content_format)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn('Enter resume text with 1 to 1,234 characters.', response.text)
+                    self.assertIn('Up to 1,234 characters.', response.text)
 
     def test_plain_text_is_never_inferred_as_html(self):
         result = self.submit('<strong>literal</strong>', 'plain')
