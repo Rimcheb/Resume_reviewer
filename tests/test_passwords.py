@@ -9,15 +9,15 @@ from unittest.mock import patch
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from app_fixtures import create_test_app
 from backend import database, passwords, sqlite_storage
-from backend.app import create_app
 
 
 class PasswordTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.app = create_app({
+        self.app = create_test_app({
             "TESTING": True, "DATABASE": str(Path(folder.name) / "accounts.sqlite"),
             "DATABASE_URL": None, "FEEDBACK_API_URL": None, "SECRET_KEY": "test-only",
             "SESSION_COOKIE_SECURE": False, "RECOVERY_CONTACT_EMAIL": "",
