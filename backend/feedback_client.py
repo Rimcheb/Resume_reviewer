@@ -6,11 +6,22 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import abort, g, session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import BadRequest, Forbidden
+
+from backend.database import REVIEW_TIMER_NOT_READY, CommentRejected
 
 
 class FeedbackUnavailable(Exception):
     """The web app could not complete a request to its feedback service."""
+
+
+def _review_timer_rejected(error):
+    """Recognize the feedback API's timer-specific validation error."""
+    try:
+        payload = json.load(error)
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("code") == REVIEW_TIMER_NOT_READY
 
 
 class FeedbackClient:
@@ -22,7 +33,7 @@ class FeedbackClient:
         self.url = url.rstrip("/")
         self.key = key
 
-    def request(self, method, path, data=None, missing_ok=False, health=False):
+    def request(self, method, path, data=None, missing_ok=False, health=False, *, timer_conflict_ok=False):
         headers = {"Accept": "application/json"}
         if not health:
             user = getattr(g, "user", None)
@@ -40,10 +51,12 @@ class FeedbackClient:
                 return json.load(response)
         except HTTPError as error:
             status = error.code
-            error.close()
+            with error:
+                if timer_conflict_ok and (status == 409 or (status == 400 and _review_timer_rejected(error))):
+                    return None
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404):
+            if status in (400, 403, 404, 409):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -89,7 +102,8 @@ class FeedbackClient:
     def delete_resume(self, resume_id):
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
-    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
+    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                       revision_id=None, parent_id=None, review_started_at=None):
         # The service reads its own review timer when it saves the comment.
         fields = {"content": content}
         if parent_id is not None:
@@ -98,7 +112,10 @@ class FeedbackClient:
             fields["revision_id"] = revision_id
         if line_number is not None:
             fields.update(line_number=line_number, line_text=line_text)
-        return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
+        try:
+            return self.request("POST", f"/api/resumes/{resume_id}/comments", fields, timer_conflict_ok=True)
+        except BadRequest:
+            raise CommentRejected() from None
 
     def list_comments(self, resume_id):
         return self.request("GET", f"/api/resumes/{resume_id}/comments")
