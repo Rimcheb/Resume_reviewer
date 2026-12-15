@@ -19,15 +19,38 @@ class RichTextTests(unittest.TestCase):
             peer_resume = database.create_resume(self.peer['id'], 'Peer resume', 'Research', '')
             database.create_comment(peer_resume['id'], self.owner['id'], 'Clear experience section')
 
-    def submit(self, content, content_format='html', path='/resumes'):
+    def submit(self, content, content_format='html', path='/resumes', target_field='Software'):
+        """Post the form contract with a real CSRF token."""
         page = self.client.get('/resumes/new').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         return self.client.post(path, data={'csrf_token': token, 'resume': content,
-                    'content_format': content_format, 'target_field': 'Software', 'feedback_request': ''})
+                    'content_format': content_format, 'target_field': target_field, 'feedback_request': ''})
 
     def test_html_disabled_until_editor_integration(self):
+        page = self.client.get('/resumes/new').get_data(as_text=True)
+        self.assertNotIn('data-resume-editor', page)
         self.assertEqual(self.submit('<p>Example</p>').status_code, 400)
         self.assertEqual(self.submit('Plain example', 'plain').status_code, 303)
+
+    def test_editor_is_available_on_both_forms_and_after_validation_error(self):
+        """Keep the editor and escaped input available on form redisplay."""
+        self.app.config['RICH_TEXT_ENABLED'] = True
+        path = f'/resumes/{self.resume["id"]}/edit'
+        for form_path in ('/resumes/new', path):
+            with self.subTest(form_path=form_path):
+                page = self.client.get(form_path).get_data(as_text=True)
+                self.assertIn('data-resume-editor hidden', page)
+                self.assertIn('resume_editor.js', page)
+                self.assertIn('name="content_format" value="plain"', page)
+        for post_path in ('/resumes', path):
+            with self.subTest(post_path=post_path):
+                response = self.submit('<ul><li>Project</li></ul>', path=post_path, target_field='')
+                self.assertEqual(response.status_code, 400)
+                page = response.get_data(as_text=True)
+                self.assertIn('role="alert"', page)
+                self.assertIn('data-resume-editor hidden', page)
+                self.assertIn('name="content_format" value="html"', page)
+                self.assertIn('&lt;ul&gt;&lt;li&gt;Project&lt;/li&gt;&lt;/ul&gt;', page)
 
     def test_formatting_sanitized_saved_rendered_and_reopened(self):
         self.app.config['RICH_TEXT_ENABLED'] = True

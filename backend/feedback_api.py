@@ -12,7 +12,7 @@ from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_timing
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error, submitted_content
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
 
 
 def json_fields(*names):
@@ -143,10 +143,10 @@ def create_app(config=None):
     def resumes():
         if request.method == "POST":
             content, field, feedback, content_format, privacy = resume_fields()
-            if resumes_allowed(g.user["id"]) == 0:
-                abort(403)
             created = database.create_resume(g.user["id"], content, field, feedback,
                                              content_format=content_format, **privacy)
+            if created is None:
+                abort(403)
             return jsonify(created), 201, {"Location": url_for("resume", resume_id=created["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
@@ -166,7 +166,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
         record = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(record)
         require_owner(record["user_id"])
         if request.method == "DELETE":
@@ -191,7 +191,7 @@ def create_app(config=None):
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
         resume = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
         if not isinstance(data, dict):
@@ -243,7 +243,7 @@ def create_app(config=None):
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
         record = existing_comment(comment_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             if record["author_id"] != g.user["id"]:
                 existing_resume(record["resume_id"])
             return jsonify(record)
