@@ -7,8 +7,8 @@ from pathlib import Path
 
 from sqlalchemy import event
 
-from backend import sqlite_storage as storage
 from app_fixtures import create_test_app
+from backend import sqlite_storage as storage
 from backend.models import Comment, CommentRating, Resume, User
 
 

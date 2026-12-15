@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from backend import database, passwords, sqlite_storage
 from app_fixtures import create_test_app
+from backend import database, passwords, sqlite_storage
 
 
 class PasswordTests(unittest.TestCase):

@@ -8,8 +8,8 @@ from unittest.mock import patch
 from sqlalchemy import func, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from backend import database, demo, sqlite_storage
 from app_fixtures import create_test_app
+from backend import database, demo, sqlite_storage
 from backend.models import Comment, CommentRating, Resume, ResumeRevision, ReviewCredit, User
 
 
