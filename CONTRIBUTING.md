@@ -43,3 +43,9 @@ Try to review requested PRs within 48 hours so nobody stays blocked.
 ## Releases (MVPs)
 
 Each MVP is tagged on `main` (`mvp-1`, `mvp-2`, `mvp-3`) once the team agrees it's ready.
+
+## Routes and permissions
+
+When a route or access rule changes, update the [route reference](docs/ROUTES.md)
+in the same PR. Run `python -m unittest discover -s tests -p test_routes.py`
+to compare both Flask route maps. Add a behavior test for the permission itself.
