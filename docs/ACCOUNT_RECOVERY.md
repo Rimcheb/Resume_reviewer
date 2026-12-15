@@ -7,8 +7,10 @@ again. The old password and previous signed-in sessions no longer work.
 **Forgot password?** opens a code-entry form. This version has no automatic
 email sender and does not accept a public reset request. The group must
 designate a trusted operator and an identity verification process before
-offering assisted recovery on a host. No third-party email account is needed
-to run the app locally.
+offering assisted recovery on a host. Set `RECOVERY_CONTACT_EMAIL` to a public
+support mailbox monitored by that operator. The reset page shows this address
+and asks members to contact it from their registered email. Leave the setting
+empty for local runs without a public contact.
 
 ## Operator procedure
 

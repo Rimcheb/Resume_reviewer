@@ -20,7 +20,7 @@ class PasswordTests(unittest.TestCase):
         self.app = create_app({
             "TESTING": True, "DATABASE": str(Path(folder.name) / "accounts.sqlite"),
             "DATABASE_URL": None, "FEEDBACK_API_URL": None, "SECRET_KEY": "test-only",
-            "SESSION_COOKIE_SECURE": False,
+            "SESSION_COOKIE_SECURE": False, "RECOVERY_CONTACT_EMAIL": "",
         })
         self.addCleanup(self.app.extensions["database_engine"].dispose)
         self.email = "alex@example.com"
@@ -65,6 +65,11 @@ class PasswordTests(unittest.TestCase):
         self.assertEqual(self.login(self.client, self.new).status_code, 303)
         with self.app.app_context():
             self.assertEqual(database.get_user_by_id(self.peer["id"])["password_hash"], self.peer["password_hash"])
+
+    def test_reset_page_shows_the_configured_recovery_contact(self):
+        self.assertIn('no public recovery contact', self.client.get(self.reset).text)
+        with patch.dict(self.app.config, RECOVERY_CONTACT_EMAIL='help@example.com'):
+            self.assertIn('href="mailto:help@example.com"', self.client.get(self.reset).text)
 
     def test_verified_operator_code_works_once_and_revokes_existing_session(self):
         self.assertIn("Forgot password?", self.client.get("/login").text)

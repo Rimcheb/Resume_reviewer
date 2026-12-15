@@ -94,6 +94,7 @@ def create_app(config=None):
     )
     application.config.update(
         DATABASE_URL=os.getenv("DATABASE_URL"),
+        RECOVERY_CONTACT_EMAIL=os.getenv("RECOVERY_CONTACT_EMAIL", "").strip(),
         APP_COMMIT_SHA=os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA"),
         FEEDBACK_API_URL=os.getenv("FEEDBACK_API_URL"),
         FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"),
