@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ "Edit" if resume else "Submit" }} Resume | Resume Reviewer{% endblock %}
 {% block page_class %} submit-page{% endblock %}
+{% block head %}
+{% if config.RICH_TEXT_ENABLED %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.core.css"
+      integrity="sha384-112VRN7W5CexZ086Terwigl6EDYK7nHZnD6gvhLI1BXzqbAlkby22ld9nBMTWamj" crossorigin="anonymous">
+<link rel="stylesheet" href="{{ url_for('static', filename='resume_editor.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"
+        integrity="sha384-utBUCeG4SYaCm4m7GQZYr8Hy8Fpy3V4KGjBZaf4WTKOcwhCYpt/0PfeEe3HNlwx8" crossorigin="anonymous" defer></script>
+<script src="{{ url_for('static', filename='resume_editor.js') }}" defer></script>
+{% endif %}
+{% endblock %}
 {% block content %}
 <header class="page-heading"><div><h1>{{ "Edit" if resume else "Submit" }} your resume</h1>
 {% if resume %}
@@ -17,11 +27,13 @@
     <h4>{{ target_field }}</h4>
     {% if feedback_request %}<p>Requested feedback</p><div class="feedback-request">{{ preview_feedback }}</div>{% endif %}
     <div class="resume-text{% if content_format == 'html' %} rich-resume{% endif %}">{{ preview_content|resume_content(content_format) }}</div>
-    <p><a href="#resume">Back to editing</a></p>
+    <p><a href="{{ '#resume-label' if config.RICH_TEXT_ENABLED else '#resume' }}">Back to editing</a></p>
 </section>
 {% endif %}
 {% if error %}<p class="message-error" role="alert">{{ error }}</p>{% endif %}
+{% if not resume %}<p id="draft-note" class="note" role="status" hidden></p>{% endif %}
 <form class="card editor after-card" method="post" enctype="multipart/form-data"
+      {% if not resume %}data-new-resume="{{ 'restore' if request.method == 'GET' else 'response' }}" autocomplete="off"{% endif %}
       action="{{ url_for('resumes.edit', resume_id=resume.id) if resume else url_for('resumes.create') }}">
     <input type="hidden" name="content_format" value="{{ content_format }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -70,17 +82,42 @@
     <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
     <button class="secondary-action" type="submit" aria-describedby="resume-file-note" formnovalidate
             formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
-    <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
+    <p id="resume-file-note" class="note">Up to {{ upload_size_label }}. Importing fills the text box below.
         Check and edit the text before saving. Only the text is saved.</p>
 
     </div>
 
     <div class="paste-mode">
-    <label for="resume">Resume text</label>
+    <label id="resume-label" for="resume">Resume text</label>
     <textarea id="resume" name="resume" rows="12" maxlength="{{ html_limit if content_format == 'html' else resume_limit }}"
               aria-describedby="resume-note" placeholder="Paste your resume here...">
 {{ content }}</textarea>
-    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
+    {% if config.RICH_TEXT_ENABLED %}
+    <div data-resume-editor hidden>
+        <div class="resume-toolbar" role="group" aria-label="Resume formatting">
+            <select class="ql-header" aria-label="Heading level">
+                <option value="" selected>Paragraph</option>
+                <option value="1">Heading 1</option>
+                <option value="2">Heading 2</option>
+                <option value="3">Heading 3</option>
+            </select>
+            <select class="ql-size" aria-label="Text size">
+                <option value="small">Small</option>
+                <option value="" selected>Normal size</option>
+                <option value="large">Large</option>
+                <option value="huge">Huge</option>
+            </select>
+            <button type="button" class="ql-bold">Bold</button>
+            <button type="button" class="ql-italic">Italic</button>
+            <button type="button" class="ql-underline">Underline</button>
+            <button type="button" class="ql-list" value="bullet">Bulleted list</button>
+            <button type="button" class="ql-list" value="ordered">Numbered list</button>
+            <button type="button" class="ql-clean">Clear formatting</button>
+        </div>
+        <div data-editor-surface></div>
+    </div>
+    {% endif %}
+    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ "{:,}".format(resume_limit) }} characters.</p>
     <button type="submit" formaction="{{ url_for('resumes.preview', resume_id=resume.id) if resume else url_for('resumes.preview') }}" formnovalidate>Preview résumé</button>
     </div>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>

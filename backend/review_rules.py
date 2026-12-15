@@ -1,9 +1,7 @@
 """Shared feedback rules for browser forms and the internal JSON service."""
 
 import math
-import time
 
-from backend import database
 from backend.rich_text import formatted_lines
 
 
@@ -36,20 +34,19 @@ def resume_lines(resume):
     return resume["content"].splitlines() or [""]
 
 
-def review_seconds(resume_id, reviewer_id):
+def review_seconds(started_at, now):
     """Return elapsed review time, or None when the reviewer never opened the resume."""
-    started = database.get_review_start(resume_id, reviewer_id)
-    return None if started is None else int(time.time()) - started
+    return None if started_at is None else now - started_at
 
 
 def review_wait_error(spent):
     """Return an explanation when a peer review cannot be posted yet."""
     if spent is None:
-        return "Open the resume page and read it before posting a review."
+        return "Your review may already be posted. Check the résumé page."
     if spent < MIN_REVIEW_SECONDS:
         minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
         return (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
-                 f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
+                f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
     return None
 
 

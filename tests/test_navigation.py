@@ -1,5 +1,6 @@
 import re
 import unittest
+from unittest.mock import patch
 from urllib.parse import quote, urlsplit, parse_qs
 from werkzeug.security import generate_password_hash
 from backend.auth import safe_next
@@ -60,6 +61,7 @@ del Fixture
 class DropdownNavigationTests(unittest.TestCase):
     setUp = NavigationTests.setUp
     login = NavigationTests.login
+    @patch("backend.review_credits.FREE_POSTS", 11)
     def test_dropdown_and_back_keep_canonical_filter_and_page(self):
         with self.app.app_context():
             for number in range(11):

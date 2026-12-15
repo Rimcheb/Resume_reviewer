@@ -48,17 +48,28 @@ class RevisionTests(unittest.TestCase):
         form = peer.get(url).get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
         viewed = re.search(r'name="revision_id" value="(\d+)"', form).group(1)
+        version = re.search(r'name="version" value="([^"]+)"', form).group(1)
 
         edit_form = self.client.get(url + '/edit').get_data(as_text=True)
         owner_token = re.search(r'name="csrf_token" value="([^"]+)"', edit_form).group(1)
         edit = self.client.post(url + '/edit', data={'csrf_token': owner_token,
             'resume': 'New résumé text', 'target_field': 'Research', 'feedback_request': 'New context'})
         self.assertEqual(edit.status_code, 303)
-        answers = {'csrf_token': token, 'revision_id': viewed, 'line': '1', 'clarity': 'Clear',
-                   'formatting': 'Easy to scan', 'role_fit': 'Relevant', 'top_changes': 'Add a date'}
-        with patch('backend.comments.review_seconds', return_value=600):
+        answers = {'csrf_token': token, 'revision_id': viewed, 'version': version, 'line': '1',
+                   'clarity': 'Clear', 'formatting': 'Easy to scan', 'role_fit': 'Relevant',
+                   'top_changes': 'Add a date'}
+        with self.app.app_context():
+            started = database.get_review_start(self.resume['id'], self.peer['id'])
+        with patch('backend.comments.time.time', return_value=started + 600):
+            retry = peer.post(url + '/comments', data={**answers, 'top_changes': ''})
+            self.assertEqual(retry.status_code, 400)
+            retry_page = retry.get_data(as_text=True)
+            self.assertIn(f'name="revision_id" value="{viewed}"', retry_page)
+            self.assertIn(f'name="version" value="{version}"', retry_page)
             posted = peer.post(url + '/comments', data=answers)
         self.assertEqual(posted.status_code, 303)
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(self.resume['id'], self.peer['id']))
         page = peer.get(posted.location).get_data(as_text=True)
         self.assertIn('New résumé text', page)
         self.assertIn('This feedback refers to an earlier version.', page)

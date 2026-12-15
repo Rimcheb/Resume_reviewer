@@ -3,12 +3,15 @@ const timer = document.getElementById("review-timer");
 const button = timer.closest("form").querySelector("button[type=submit]");
 const start = Date.now() - Number(timer.dataset.elapsed) * 1000;
 const minimum = Number(timer.dataset.min), target = Number(timer.dataset.target);
+const refreshMs = 15000;
 function tick() {
-    const seconds = (Date.now() - start) / 1000;
-    button.disabled = seconds < minimum;
+    const elapsedMs = Date.now() - start;
+    const seconds = elapsedMs / 1000;
+    const minRemainingMs = minimum * 1000 - elapsedMs;
+    button.disabled = minRemainingMs > 0;
     let message;
-    if (seconds < minimum) {
-        message = `Post available in ${Math.ceil((minimum - seconds) / 60)} min. Aim for about ${target / 60} min.`;
+    if (button.disabled) {
+        message = `Post available in ${Math.ceil(minRemainingMs / 60000)} min. Aim for about ${target / 60} min.`;
     } else if (seconds < target) {
         message = `About ${Math.ceil((target - seconds) / 60)} min left of the ${target / 60}-minute target.`;
     } else {
@@ -17,6 +20,7 @@ function tick() {
     if (timer.textContent !== message) {
         timer.textContent = message;
     }
+    const delay = button.disabled ? Math.min(minRemainingMs, refreshMs) : refreshMs;
+    setTimeout(tick, delay);
 }
 tick();
-setInterval(tick, 15000);

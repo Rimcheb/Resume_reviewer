@@ -28,9 +28,33 @@ class ReviewCreditTests(unittest.TestCase):
         return database.review_balance(self.me)
 
     def test_deleting_my_resume_does_not_free_a_post(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        self.assertIn('You can post 1 more resume.', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 200)
+
         mine = database.create_resume(self.me, 'Mine', 'Research', '')['id']
         database.delete_resume(mine)
         self.assertEqual(self.balance(), {'given': 0, 'posted': 1})
+        self.assertNotIn('more resume', client.get('/account').text)
+        self.assertEqual(client.get('/resumes/new').status_code, 403)
+
+    def test_account_and_submission_follow_a_two_post_starting_allowance(self):
+        client = self.app.test_client()
+        with client.session_transaction() as session:
+            session['user_id'] = self.me
+        with mock.patch('backend.review_credits.FREE_POSTS', 2):
+            self.assertIn('You can post 2 more resumes.', client.get('/account').text)
+            self.assertEqual(client.post('/resumes', data={
+                'resume': 'My first resume', 'target_field': 'Research',
+            }).status_code, 303)
+            self.assertIn('You can post 1 more resume.', client.get('/account').text)
+            self.assertEqual(client.post('/resumes', data={
+                'resume': 'My second resume', 'target_field': 'Research',
+            }).status_code, 303)
+            self.assertNotIn('more resume', client.get('/account').text)
+            self.assertEqual(client.get('/resumes/new').status_code, 403)
 
     def test_withdrawing_every_comment_removes_the_credit_owner_deleting_keeps_it(self):
         theirs = database.create_resume(self.peer, 'Theirs', 'Research', '')['id']
@@ -45,6 +69,7 @@ class ReviewCreditTests(unittest.TestCase):
         database.delete_resume(theirs)
         self.assertEqual(self.balance()['given'], 1)
 
+    @mock.patch("backend.review_credits.FREE_POSTS", 2)
     def test_a_reused_resume_id_earns_a_new_credit(self):
         old = database.create_resume(self.peer, 'Old', 'Research', '')['id']
         database.create_comment(old, self.me, 'Review')
