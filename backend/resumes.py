@@ -25,6 +25,7 @@ bp = Blueprint("resumes", __name__)
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
+CLAIM_HOURS = 48
 
 # Bounded repeats (RFC length limits) keep matching linear on long input.
 EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")
@@ -175,7 +176,7 @@ def detail(resume_id):
     page = render_template(
         "view_resume.html", resume=resume, comments=comments, reviews=reviews,
         just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
-        current_revision=current_revision,
+        current_revision=current_revision, claim=database.get_open_claim(resume_id), claim_hours=CLAIM_HOURS,
         comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
         resume_lines=lines, line_count=len(lines), version=resume_version(resume),
         deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
@@ -225,6 +226,34 @@ def edit(resume_id):
         return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
     return submission_form(resume["content"], resume["target_field"],
                            resume["feedback_request"], resume=resume, content_format=resume["content_format"])
+
+
+@bp.post("/resumes/<int:resume_id>/claim")
+@login_required
+def claim(resume_id):
+    """Reserve a resume for review for 48 hours; it leaves other members' feeds meanwhile."""
+    if not 0 < resume_id <= 2**31 - 1:
+        abort(404)
+    if set(request.form) - {"csrf_token"}:
+        return render_template("error.html", message="Use the claim button on this résumé."), 400
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_viewer(resume)
+    if resume["user_id"] == g.user["id"]:
+        abort(403)
+    try:
+        result = database.claim_review(resume_id, g.user["id"], CLAIM_HOURS)
+    except database.ReviewerAlreadyHasClaim:
+        flash("You already have an active review claim. Finish that review or wait for it to expire.")
+        return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
+    except database.ClaimUnavailable:
+        return render_template("error.html", message="Could not save your claim. Please try again."), 503
+    if result is None:
+        flash("Another member is already reviewing this resume.")
+    else:
+        flash(f"Claimed. Post your review within {CLAIM_HOURS} hours.")
+    return redirect(url_for("resumes.detail", resume_id=resume_id), code=303)
 
 
 @bp.post("/resumes/<int:resume_id>/share-link")
@@ -301,7 +330,7 @@ def resume_list(user_id=None):
     preferred = g.user["review_fields"] if user_id is None and not target_field else []
     # One extra row tells us whether a next page exists without counting all rows.
     records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
-                                    preferred)
+                                    preferred, viewer_id=g.user["id"])
     if page > 1 and not records:
         abort(404)
     for record in records:  # the card label uses the same category as the ordering

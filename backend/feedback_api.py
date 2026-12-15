@@ -180,7 +180,9 @@ def create_app(config=None):
         if (field and field not in FIELDS) or mine not in ("0", "1") or preferred not in ("0", "1"):
             abort(400)
         fields = g.user["review_fields"] if preferred == "1" else ()
-        return jsonify(database.list_resumes(g.user["id"] if mine == "1" else None, field, limit, offset, fields))
+        return jsonify(database.list_resumes(
+            g.user["id"] if mine == "1" else None, field, limit, offset, fields, viewer_id=g.user["id"]
+        ))
 
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):

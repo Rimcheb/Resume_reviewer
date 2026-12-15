@@ -90,8 +90,8 @@ class FeedbackClient:
         """Fetch a résumé by ID and return None when the service responds with HTTP 404."""
         return self.request("GET", f"/api/resumes/{resume_id}", missing_ok=True)
 
-    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0, preferred_fields=()):
-        """Fetch a page of résumés with the selected field and audience filters."""
+    def list_resumes(self, user_id=None, target_field="", limit=10, offset=0, preferred_fields=(), viewer_id=None):
+        """Fetch a page as the session member authenticated by the feedback service."""
         query = urlencode(dict(mine="1" if user_id is not None else "0",
                                field=target_field, limit=limit, offset=offset, preferred=int(bool(preferred_fields))))
         return self.request("GET", "/api/resumes?" + query)
