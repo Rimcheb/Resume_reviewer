@@ -7,8 +7,10 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
+    <script src="{{ url_for('static', filename='resume_draft.js') }}" defer></script>
+    {% block head %}{% endblock %}
 </head>
-<body>
+<body data-draft-owner="{{ g.user.id if g.user else '' }}"{% if just_submitted %} data-submitted{% endif %}>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="app-header">
         <div class="container app-bar">
@@ -30,7 +32,10 @@
         </div>
     </header>
     <main id="main-content" tabindex="-1" class="container page{% block page_class %}{% endblock %}">
-        {% for category, message in get_flashed_messages(with_categories=true) %}
+        {# Peek at Flask's flash queue on HEAD so GET can still display it. #}
+        {% set messages = session.get('_flashes', []) if request.method == 'HEAD'
+            else get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
         <p class="message{% if category in ('error', 'success') %} message-{{ category }}{% endif %}" role="status">{{ message }}</p>
         {% endfor %}
         {% block content %}{% endblock %}

@@ -22,9 +22,30 @@ class UploadLimitTests(unittest.TestCase):
     def test_form_carries_the_limit_and_a_hidden_red_message(self):
         page = self.sign_in()
         self.assertIn(f'data-max-bytes="{2 * 1024 * 1024}"', page)
+        self.assertIn('Up to 2 MB.', page)
+        self.assertIn('Up to 20,000 characters.', page)
         self.assertRegex(page, r'<input id="resume_file"[^>]*aria-describedby="resume-file-note"')
         self.assertRegex(page, r'id="file-too-big" class="message-error" role="alert" hidden>' + re.escape(TOO_BIG))
         self.assertIn('upload_limit.js', page)
+
+    def test_form_and_both_oversize_responses_use_the_shared_limit(self):
+        with patch('backend.resume_limits.MAX_UPLOAD_BYTES', 1024):
+            page = self.sign_in()
+            message = 'File too big. Upload something under 1,024 bytes'
+            self.assertIn('Up to 1,024 bytes.', page)
+            self.assertIn('data-max-bytes="1024"', page)
+            self.assertIn(message, page)
+            token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+            for size in (1025, 300 * 1024):
+                with self.subTest(size=size):
+                    response = self.client.post('/resumes/import', data={
+                        'csrf_token': token, 'target_field': 'Research',
+                        'resume_file': (BytesIO(b'x' * size), 'resume.pdf'),
+                    })
+                    response.request.close()
+                    response.request.environ['wsgi.input'].close()
+                    self.assertEqual(response.status_code, 413)
+                    self.assertIn(message, response.get_data(as_text=True))
 
     def test_file_size_is_checked_separately_from_the_form(self):
         limit = 2 * 1024 * 1024
@@ -98,3 +119,6 @@ class InputModeTests(unittest.TestCase):
         self.sign_in()
         page = self.post(input_mode='paste', resume=' ').get_data(as_text=True)
         self.assertEqual(self.checked_mode(page), 'paste')
+
+
+del AuthTests

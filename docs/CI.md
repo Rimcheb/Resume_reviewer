@@ -13,6 +13,8 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   continue to use their isolated SQLite fixtures.
   The **Run browser script tests** step uses Node.js 24 to check the review
   countdown and upload controls with Node's built-in test runner.
+- **Windows upload tests** runs the upload form, document parser, and worker
+  resource-limit checks on Python 3.12 in a Windows virtual environment.
 - **Docker build** runs after the tests pass, when the checked-out code includes
   a `Dockerfile`. It builds an image without publishing or deploying it. Until
   the Docker PR (#124) is merged into `main`, this check is skipped on branches

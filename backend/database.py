@@ -2,6 +2,13 @@
 from flask import current_app
 
 
+REVIEW_TIMER_NOT_READY = "review_timer_not_ready"
+
+
+class CommentRejected(Exception):
+    """The feedback service rejected the submitted comment fields."""
+
+
 def init_app(app):
     """Initialize the chosen backend once and keep it on this app."""
     backend = app.config["STORAGE_BACKEND"]
@@ -18,8 +25,15 @@ def get_user_by_email(email):
     return current_app.extensions["storage"].get_user_by_email(email)
 
 
+def valid_record_id(value):
+    """Record IDs are positive integers that fit in a signed 64-bit column."""
+    return type(value) is int and 1 <= value <= 2**63 - 1
+
+
 def get_user_by_id(user_id):
     """Find a user by their integer ID, or return None."""
+    if not valid_record_id(user_id):
+        return None
     return current_app.extensions["storage"].get_user_by_id(user_id)
 
 
@@ -35,7 +49,7 @@ def update_review_fields(user_id, review_fields):
 
 
 def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
-    """Save validated submission fields and return a plain resume record."""
+    """Save a resume, or return None when the requested posting allowance is used up."""
     return current_app.extensions["feedback"].create_resume(
         user_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
@@ -48,6 +62,8 @@ def get_resume_by_token(share_token):
 
 def get_resume_by_id(resume_id):
     """Return a resume record, or None when it does not exist."""
+    if not valid_record_id(resume_id):
+        return None
     return current_app.extensions["feedback"].get_resume_by_id(resume_id)
 
 
@@ -58,10 +74,12 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
-    """Save validated comment text, with review time and the resume line it is about."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                   revision_id=None, parent_id=None, review_started_at=None):
+    """Save the comment, or return None if the checked review timer ended."""
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id, parent_id=parent_id
+        resume_id, author_id, content, review_seconds, line_number, line_text,
+        revision_id=revision_id, parent_id=parent_id, review_started_at=review_started_at,
     )
 
 
@@ -72,6 +90,8 @@ def list_comments(resume_id):
 
 def get_comment_by_id(comment_id):
     """Return a plain comment record, or None if it does not exist."""
+    if not valid_record_id(comment_id):
+        return None
     return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
@@ -174,6 +194,8 @@ def get_current_revision(resume_id):
 
 def get_revision(resume_id, revision_id):
     """Return a historical snapshot scoped to the specified résumé."""
+    if not valid_record_id(resume_id) or not valid_record_id(revision_id):
+        return None
     return current_app.extensions["storage"].get_revision(resume_id, revision_id)
 
 
