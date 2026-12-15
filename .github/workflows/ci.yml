@@ -30,7 +30,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U ci -d resume_ci"
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d resume_ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -93,9 +93,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the application image
+        if: hashFiles('compose.yaml') == ''
         run: docker build --tag resume-reviewer:ci .
-      - name: Verify Compose restart and recovery on manual runs
-        if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
+      - name: Boot the Compose stack and check readiness
+        id: compose_startup
+        if: hashFiles('compose.yaml') != ''
         run: |
           set -euo pipefail
           python3 scripts/setup_docker_env.py
@@ -103,12 +105,48 @@ jobs:
           docker compose up -d --wait db
           docker compose run --rm --no-deps feedback python -m scripts.initialize_services
           docker compose up -d --wait
+          curl --fail --silent --show-error http://127.0.0.1:5001/ready
+      - name: Verify restart, a second web instance and recovery on manual runs
+        id: compose_recovery
+        if: github.event_name == 'workflow_dispatch' && hashFiles('compose.yaml') != ''
+        run: |
+          set -euo pipefail
           python3 scripts/check_services.py create --state "$RUNNER_TEMP/demo.json"
           docker compose up -d --force-recreate --wait
           python3 scripts/check_services.py verify --state "$RUNNER_TEMP/demo.json"
+          primary_web=$(docker compose ps -q web)
+          docker compose run --detach --rm --no-deps --pull never --name resume-two-web-extra \
+            --publish 127.0.0.1:5012:10000 web
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:5012/ready
+          docker stop "$primary_web"
+          python3 scripts/check_services.py verify --url http://127.0.0.1:5012 --state "$RUNNER_TEMP/demo.json"
+          docker stop resume-two-web-extra
           docker compose exec -T db pg_dump -U resume -d resume_reviewer -Fc > "$RUNNER_TEMP/demo.dump"
           docker compose -p recovery up -d --wait db
           docker compose -p recovery exec -T db pg_restore -U resume -d resume_reviewer --exit-on-error --single-transaction < "$RUNNER_TEMP/demo.dump"
           docker compose -p recovery run --build --rm --no-deps web python -m flask --app app upgrade-postgres
           APP_PORT=5002 docker compose -p recovery up -d --build --wait
           python3 scripts/check_services.py verify --url http://localhost:5002 --state "$RUNNER_TEMP/demo.json"
+      - name: Summarize Compose failures
+        if: >-
+          failure() && (steps.compose_startup.outcome == 'failure' ||
+          steps.compose_recovery.outcome == 'failure')
+        run: |
+          set -uo pipefail
+          compose_diagnostics() {
+            docker compose "$@" ps --all --format 'table {{.Name}}\t{{.Status}}' 2>/dev/null || true
+            # Keep service names and fixed status messages. Raw lines can contain request paths or SQL data.
+            docker compose "$@" logs --tail=100 --no-color 2>/dev/null | awk '
+              $1 ~ /^(db|feedback|web)-[0-9]+$/ || $1 == "resume-two-web-extra" {
+                if (/database system is ready to accept connections/) print $1, "Postgres accepting connections"
+                else if (/Serving on http/) print $1, "HTTP server listening"
+                else if (/password authentication failed/) print $1, "Database authentication failed"
+                else if (/ (ERROR|FATAL|PANIC): / || /Traceback \(most recent call last\):/) print $1, "Service error"
+                else if ($(NF - 1) == "->" && $NF ~ /^[1-5][0-9][0-9]$/) print $1, "HTTP", $NF
+              }
+            ' || true
+          }
+          echo "Application project"
+          compose_diagnostics
+          echo "Recovery project"
+          compose_diagnostics -p recovery

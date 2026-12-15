@@ -14,9 +14,11 @@ updating a PR triggers it automatically, including PRs targeting feature branche
 - **Windows upload tests** runs the upload form, document parser, and worker
   resource-limit checks on Python 3.12 in a Windows virtual environment.
 - **Docker build** runs after the tests pass, when the checked-out code includes
-  a `Dockerfile`. It builds an image without publishing or deploying it. Until
-  the Docker PR (#124) is merged into `main`, this check is skipped on branches
-  without Docker packaging; that is not evidence of a successful image build.
+  a `Dockerfile`. It builds an image without publishing or deploying it. On
+  branches with Compose, it also starts the stack, initializes a disposable
+  Postgres database, and checks the web `/ready` endpoint through the published
+  port. A manual workflow run recreates the containers and verifies a discussion
+  restored from a Postgres backup.
 
 The workflow uses a read-only GitHub token, keeps checkout credentials out of the
 working copy, and does not read deployment secrets or access the live database.
