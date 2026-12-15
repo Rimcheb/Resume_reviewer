@@ -47,7 +47,6 @@ To run the browser script tests locally, use Node.js 24.
 node --test tests/browser_controls.test.cjs
 ```
 
-
 When `TEST_POSTGRES_URL` is not set, the optional Postgres-specific tests skip.
 This CI workflow is separate from Vercel deployments and the user-testing fork's
 sync workflow; it does not repair or replace that deployment sync.
