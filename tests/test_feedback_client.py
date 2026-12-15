@@ -117,6 +117,29 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertEqual(json.loads(sent.data), {'content': 'Useful advice'})
             self.assertEqual(sent.full_url, 'http://feedback:10000/api/resumes/3/comments')
 
+    def test_web_readiness_sends_the_key_without_a_user_and_handles_rejection(self):
+        web = self.app.test_client()
+        with patch('backend.feedback_client.urlopen', return_value=io.BytesIO(b'{"status": "ready"}')) as send:
+            self.assertEqual(web.get('/ready').status_code, 200)
+        sent = send.call_args.args[0]
+        self.assertEqual(sent.full_url, 'http://feedback:10000/ready')
+        self.assertEqual(sent.get_header('Authorization'), 'Bearer test-api-key')
+        self.assertIsNone(sent.get_header('X-user-id'))
+        self.assertIsNone(sent.get_header('X-share-tokens'))
+
+        for status in (400, 401, 403, 404, 409):
+            error = HTTPError(sent.full_url, status, 'Probe rejected', None, io.BytesIO())
+            with self.subTest(status=status), patch('backend.feedback_client.urlopen', side_effect=error):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), (503, {'status': 'unavailable'}))
+
+    def test_web_readiness_rejects_unexpected_payloads(self):
+        web = self.app.test_client()
+        for body in (b'null', b'[]', b'{"status": "ok"}', b'not JSON'):
+            with self.subTest(body=body), patch('backend.feedback_client.urlopen', return_value=io.BytesIO(body)):
+                response = web.get('/ready')
+                self.assertEqual((response.status_code, response.json), (503, {'status': 'unavailable'}))
+
     def test_comment_request_sends_reply_context_and_leaves_timing_to_the_api(self):
         with self.app.test_request_context('/'):
             g.user = {'id': 7}

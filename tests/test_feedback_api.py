@@ -64,6 +64,12 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(result.json, {'error': 'Method Not Allowed'})
         self.assertEqual(set(result.headers['Allow'].split(', ')), {'GET', 'HEAD', 'OPTIONS', 'POST'})
 
+    def test_service_readiness_checks_key_without_a_user_session(self):
+        for key, expected in (('wrong', 401), ('test-internal-key', 200)):
+            with self.subTest(key=key):
+                response = self.client.get('/ready', headers={'Authorization': f'Bearer {key}'})
+                self.assertEqual(response.status_code, expected)
+
     def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
         self.app.config['RICH_TEXT_ENABLED'] = True
         fields = dict(self.fields, content='<p>Original</p>', content_format='html')
