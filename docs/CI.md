@@ -11,6 +11,8 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
   by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
   continue to use their isolated SQLite fixtures.
+- **Windows upload tests** runs the upload form, document parser, and worker
+  resource-limit checks on Python 3.12 in a Windows virtual environment.
 - **Docker build** runs after the tests pass, when the checked-out code includes
   a `Dockerfile`. It builds an image without publishing or deploying it. Until
   the Docker PR (#124) is merged into `main`, this check is skipped on branches
