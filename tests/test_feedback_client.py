@@ -116,8 +116,9 @@ class FeedbackClientTests(unittest.TestCase):
         self.assertEqual(sent.full_url, 'http://feedback:10000/ready')
         self.assertEqual(sent.get_header('Authorization'), 'Bearer test-api-key')
         self.assertIsNone(sent.get_header('X-user-id'))
+        self.assertIsNone(sent.get_header('X-share-tokens'))
 
-        for status in (400, 401, 403, 404):
+        for status in (400, 401, 403, 404, 409):
             error = HTTPError(sent.full_url, status, 'Probe rejected', None, io.BytesIO())
             with self.subTest(status=status), patch('backend.feedback_client.urlopen', side_effect=error):
                 response = web.get('/ready')
