@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import DateTime, create_engine, inspect
@@ -42,6 +43,7 @@ class PostgresTimestampTests(unittest.TestCase):
         result = self.app.test_cli_runner().invoke(args=[name])
         self.assertEqual(result.exit_code, 0, result.exception or result.output)
 
+    @patch("backend.review_credits.FREE_POSTS", 3)
     def test_legacy_text_upgrade_preserves_instants_and_database_order(self):
         with self.app.app_context():
             owner = database.create_user("owner@example.com", "owner-hash")["id"]

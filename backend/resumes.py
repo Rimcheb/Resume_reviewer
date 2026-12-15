@@ -137,6 +137,9 @@ def create():
         g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
         share_token=chosen_share_token(), content_format=content_format,
     )
+    if resume is None:
+        return submission_form(content, target_field, feedback_request, NEED_REVIEW,
+                               content_format=content_format, input_mode="paste"), 403
     session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
