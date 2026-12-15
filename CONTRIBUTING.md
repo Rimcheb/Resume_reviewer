@@ -40,6 +40,21 @@ Try to review requested PRs within 48 hours so nobody stays blocked.
 - Assign yourself to an issue before you start it, so two people don't do the same work.
 - Link your PR to its issue (`Closes #<number>` in the PR description).
 
+## Test fixtures
+
+Use `DiscussionFixture` from [tests/helpers.py](tests/helpers.py) before
+`unittest.TestCase` in the base classes. It provides separate owner and peer
+clients, a résumé and a comment. Use `self.rate_comment()` for an owner rating.
+Call `super().setUp()` if you add setup. For the schema 2 example, call
+`upgrade_sample(self)` on a separate test case. It builds a new temporary
+file and returns the path to its original backup.
+
 ## Releases (MVPs)
 
 Each MVP is tagged on `main` (`mvp-1`, `mvp-2`, `mvp-3`) once the team agrees it's ready.
+
+## Routes and permissions
+
+When a route or access rule changes, update the [route reference](docs/ROUTES.md)
+in the same PR. Run `python -m unittest discover -s tests -p test_routes.py`
+to compare both Flask route maps. Add a behavior test for the permission itself.

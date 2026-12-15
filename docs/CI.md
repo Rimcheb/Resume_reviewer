@@ -6,9 +6,8 @@ updating a PR triggers it automatically, including PRs targeting feature branche
 
 ## Checks
 
-- **Python tests** runs the timer and file-size controls with Node's test runner,
-  installs `requirements.txt` on Python 3.12 and runs the unittest suite.
-  Tests use temporary local databases. A disposable Postgres 17 service is
+- **Python tests** installs `requirements.txt` on Python 3.12 and runs the unittest
+  suite. Tests use temporary local databases. A disposable Postgres 17 service is
   also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
   by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
   continue to use their isolated SQLite fixtures.
@@ -20,10 +19,8 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   a `Dockerfile`. It builds an image without publishing or deploying it. On
   branches with Compose, it also starts the stack, initializes a disposable
   Postgres database, and checks the web `/ready` endpoint through the published
-  port. A manual run creates a two-account discussion and checks it after a
-  restart, through a [second web instance](../DOCKER.md#run-two-web-instances)
-  with the first stopped, and after restoring a backup into a separate project.
-  Allow five minutes for the real review timer during this run.
+  port. A manual workflow run recreates the containers and verifies a discussion
+  restored from a Postgres backup.
 
 The workflow uses a read-only GitHub token, keeps checkout credentials out of the
 working copy, and does not read deployment secrets or access the live database.
@@ -42,16 +39,9 @@ Repository owners can make **Python tests** a required status check in the `main
 branch rule after the first run appears. Adding this workflow alone does not
 change branch protection or make checks mandatory.
 
-## Reproduce the checks locally
-
-Install the project requirements and use Node.js 20 or newer for the browser
-scripts. To include the Postgres tests, set `TEST_POSTGRES_URL` to a disposable
-Postgres database where the test account can create and drop temporary schemas.
-Leave the application's `DATABASE_URL`, `FEEDBACK_API_URL` and `FEEDBACK_API_KEY`
-unset. The remaining tests use temporary SQLite files.
+To run the same unit tests locally after installing the requirements:
 
 ```sh
-node --test tests/browser_controls.test.cjs
 python -W error::ResourceWarning -m unittest discover -s tests -v
 ```
 
@@ -61,22 +51,6 @@ To run the browser script tests locally, use Node.js 24.
 node --test tests/browser_controls.test.cjs
 ```
 
-
 When `TEST_POSTGRES_URL` is not set, the optional Postgres-specific tests skip.
-On Windows the test for POSIX resource limits skips. Check the Linux run for it.
-
-For an optional backend statement coverage report, run the Python suite under
-coverage.py in the same environment. Save the data outside the checkout.
-
-```sh
-python -m pip install coverage
-python -W error::ResourceWarning -m coverage run --data-file=../resume-review.coverage --source=backend -m unittest discover -s tests
-python -m coverage report --data-file=../resume-review.coverage --show-missing
-```
-
-This measures the Python test process. The isolated document parser runs in a
-child process, so its lines appear uncovered even when the upload tests pass.
-Check `test_uploads.py` and `test_upload_isolation.py` for the parser results.
-Use the Node test output for browser controls.
-
-CI is separate from Vercel deployment and the user-testing fork's sync workflow.
+This CI workflow is separate from Vercel deployments and the user-testing fork's
+sync workflow; it does not repair or replace that deployment sync.

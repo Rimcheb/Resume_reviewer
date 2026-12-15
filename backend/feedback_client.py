@@ -104,7 +104,7 @@ class FeedbackClient:
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
     def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
-                       review_started_at=None, revision_id=None, parent_id=None):
+                       revision_id=None, parent_id=None, review_started_at=None):
         # The service reads its own review timer when it saves the comment.
         fields = {"content": content}
         if parent_id is not None:

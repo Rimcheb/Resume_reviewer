@@ -25,8 +25,15 @@ def get_user_by_email(email):
     return current_app.extensions["storage"].get_user_by_email(email)
 
 
+def valid_record_id(value):
+    """Record IDs are positive integers that fit in a signed 64-bit column."""
+    return type(value) is int and 1 <= value <= 2**63 - 1
+
+
 def get_user_by_id(user_id):
     """Find a user by their integer ID, or return None."""
+    if not valid_record_id(user_id):
+        return None
     return current_app.extensions["storage"].get_user_by_id(user_id)
 
 
@@ -55,6 +62,8 @@ def get_resume_by_token(share_token):
 
 def get_resume_by_id(resume_id):
     """Return a resume record, or None when it does not exist."""
+    if not valid_record_id(resume_id):
+        return None
     return current_app.extensions["feedback"].get_resume_by_id(resume_id)
 
 
@@ -66,15 +75,11 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
 
 
 def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
-                   review_started_at=None, revision_id=None, parent_id=None):
-    """Save a comment, or return None if the résumé or checked timer disappeared.
-
-    A service rejection of the submitted fields raises CommentRejected instead.
-    """
-    options = {} if review_started_at is None else {"review_started_at": review_started_at}
+                   revision_id=None, parent_id=None, review_started_at=None):
+    """Save the comment, or return None if the checked review timer ended."""
     return current_app.extensions["feedback"].create_comment(
         resume_id, author_id, content, review_seconds, line_number, line_text,
-        revision_id=revision_id, parent_id=parent_id, **options
+        revision_id=revision_id, parent_id=parent_id, review_started_at=review_started_at,
     )
 
 
@@ -85,6 +90,8 @@ def list_comments(resume_id):
 
 def get_comment_by_id(comment_id):
     """Return a plain comment record, or None if it does not exist."""
+    if not valid_record_id(comment_id):
+        return None
     return current_app.extensions["feedback"].get_comment_by_id(comment_id)
 
 
@@ -180,6 +187,11 @@ def update_display_name(user_id, display_name):
     return current_app.extensions["storage"].update_display_name(user_id, display_name)
 
 
+def update_profile(user_id, display_name, bio, review_fields):
+    """Save all validated reviewer profile settings in one transaction."""
+    return current_app.extensions["storage"].update_profile(user_id, display_name, bio, review_fields)
+
+
 def get_current_revision(resume_id):
     """Return the most recent snapshot after checking résumé access."""
     return current_app.extensions["storage"].get_current_revision(resume_id)
@@ -187,9 +199,16 @@ def get_current_revision(resume_id):
 
 def get_revision(resume_id, revision_id):
     """Return a historical snapshot scoped to the specified résumé."""
+    if not valid_record_id(resume_id) or not valid_record_id(revision_id):
+        return None
     return current_app.extensions["storage"].get_revision(resume_id, revision_id)
 
 
 def update_expertise_bio(user_id, bio):
     """Save a validated plain-text bio for the authenticated member."""
     return current_app.extensions["storage"].update_expertise_bio(user_id, bio)
+
+
+def replace_password(user_id, expected_hash, new_hash):
+    """Save a new hash only if the password has not changed since verification."""
+    return current_app.extensions["storage"].replace_password(user_id, expected_hash, new_hash)

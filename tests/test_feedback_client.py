@@ -89,7 +89,6 @@ class FeedbackClientTests(unittest.TestCase):
         for status, body, stale in cases:
             with self.subTest(status=status, body=body):
                 reply = self.comment_error(status, body)
-                # Recheck the line on rejection, or the résumé's existence on a timer conflict.
                 with patch('backend.database.get_review_start', return_value=100):
                     response = self.post_comment(web, draft, resume, reply, resume)
                 self.assertEqual(response.status_code, 400)

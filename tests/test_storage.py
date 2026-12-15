@@ -16,7 +16,7 @@ class StorageTests(unittest.TestCase):
             invalid_contents = b'Invalid SQLite fixture'
             source.write_bytes(invalid_contents)
             app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test-only',
-                                   'DATABASE': str(source)})
+                              'DATABASE': str(source), 'DATABASE_URL': None})
             try:
                 runner = app.test_cli_runner()
                 backup_args = ['backup-db', '--backup', str(destination)]

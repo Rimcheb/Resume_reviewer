@@ -70,7 +70,6 @@ class ServiceStateTests(unittest.TestCase):
                     self.assertNotIn('test-only', str(failure.exception))
         get.assert_not_called()
 
-
     def test_registration_post_reports_500_without_secrets(self):
         failure = HTTPError(
             'http://127.0.0.1:5001/register?token=redirect-secret',

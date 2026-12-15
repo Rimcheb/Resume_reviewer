@@ -9,12 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend import database, sqlite_storage
 from backend.models import ResumeRevision
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+from helpers import DiscussionFixture
 
 
-class RevisionTests(unittest.TestCase):
-    setUp = Fixture.setUp
-    login = Fixture.login
+class RevisionTests(DiscussionFixture, unittest.TestCase):
 
     def post_comment(self, content, revision_id):
         page = self.client.get(f'/resumes/{self.resume["id"]}').get_data(as_text=True)
@@ -60,8 +58,7 @@ class RevisionTests(unittest.TestCase):
                    'top_changes': 'Add a date'}
         with self.app.app_context():
             started = database.get_review_start(self.resume['id'], self.peer['id'])
-        with patch('backend.comments.time') as clock:
-            clock.time.return_value = started + 600
+        with patch('backend.comments.time.time', return_value=started + 600):
             retry = peer.post(url + '/comments', data={**answers, 'top_changes': ''})
             self.assertEqual(retry.status_code, 400)
             retry_page = retry.get_data(as_text=True)
@@ -181,6 +178,3 @@ class RevisionTests(unittest.TestCase):
                     database.update_resume(self.resume['id'], 'Must roll back', 'Software', '')
             self.assertEqual(database.get_resume_by_id(self.resume['id'])['content'], 'Resume text')
             self.assertEqual(database.get_current_revision(self.resume['id'])['id'], before['id'])
-
-
-del Fixture
