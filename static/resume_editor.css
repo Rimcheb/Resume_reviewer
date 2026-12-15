@@ -1,0 +1,33 @@
+.resume-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.resume-toolbar button,
+.resume-toolbar select {
+    width: auto;
+    min-height: 44px;
+    padding: 0.4rem 0.6rem;
+}
+
+.resume-toolbar button[aria-pressed="true"] {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+}
+
+[data-resume-editor] .ql-container {
+    height: auto;
+}
+
+[data-resume-editor] .ql-editor {
+    min-height: 14rem;
+    border: 1px solid var(--color-focus-border);
+    border-radius: 0.25rem;
+    font: inherit;
+}
+
+[data-resume-editor] .ql-editor:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+}

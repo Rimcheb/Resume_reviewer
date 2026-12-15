@@ -31,6 +31,15 @@ class PrivateShareTests(unittest.TestCase):
         with self.app.app_context():
             return database.get_resume_by_id(self.resume)['share_token']
 
+    def test_head_share_link_redirects_without_changing_the_session(self):
+        client = self.as_owner()
+        response = client.head('/r/tok-1')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f'/resumes/{self.resume}')
+        self.assertEqual(response.data, b'')
+        with client.session_transaction() as session:
+            self.assertNotIn('share_tokens', session)
+
     def in_browse(self):
         with self.app.app_context():
             return any(r['id'] == self.resume for r in database.list_resumes())
