@@ -42,6 +42,7 @@ class FeedbackAPITests(unittest.TestCase):
         return result.json
 
     def review_text(self, clarity='Explain the outcome.'):
+        """Build a valid four-section review with an optional custom clarity answer."""
         content, error = review_content(dict(
             clarity=clarity, formatting='Use headings.',
             role_fit='Name the role.', top_changes='Show a project.',
@@ -68,6 +69,13 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(result.status_code, 405)
         self.assertEqual(result.json, {'error': 'Method Not Allowed'})
         self.assertEqual(set(result.headers['Allow'].split(', ')), {'GET', 'HEAD', 'OPTIONS', 'POST'})
+
+    def test_service_readiness_checks_key_without_a_user_session(self):
+        """Accept a valid service key on readiness without requiring a user session."""
+        for key, expected in (('wrong', 401), ('test-internal-key', 200)):
+            with self.subTest(key=key):
+                response = self.client.get('/ready', headers={'Authorization': f'Bearer {key}'})
+                self.assertEqual(response.status_code, expected)
 
     def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
         """Confirm editing a formatted private résumé preserves its content format and audience."""
@@ -185,6 +193,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path).status_code, 404)
 
     def test_review_creation_checks_section_limits_before_spending_timer(self):
+        """Reject invalid section content before saving the review or spending its timer."""
         resume = self.resume()
         resume_id, peer_id = resume['id'], self.peer['id']
         path = f'/api/resumes/{resume_id}/comments'
@@ -213,6 +222,7 @@ class FeedbackAPITests(unittest.TestCase):
             self.assertIsNone(database.get_review_start(resume_id, peer_id))
 
     def test_review_uses_the_saved_start_and_accepts_exactly_five_minutes(self):
+        """Require a stored timer and accept the review at the five-minute boundary."""
         resume = self.resume()
         resume_id, peer_id = resume['id'], self.peer['id']
         path = f'/api/resumes/{resume_id}/comments'
@@ -237,6 +247,7 @@ class FeedbackAPITests(unittest.TestCase):
                 self.assertIsNone(database.get_review_start(resume_id, peer_id))
 
     def test_review_edit_checks_section_limits_without_reclassifying_saved_review(self):
+        """Validate answers on edit while keeping the saved review in its original format."""
         resume = self.resume()
         answer = 'x' * 1200
         content = self.review_text(answer)
@@ -260,6 +271,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path).json['content'], content)
 
     def test_legacy_plain_text_peer_comment_remains_editable(self):
+        """Keep legacy peer comments editable under the free-text rules."""
         resume = self.resume()
         with self.app.app_context():
             comment = database.create_comment(resume['id'], self.peer['id'], 'Legacy peer feedback.')
@@ -270,6 +282,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path).json['content'], content)
 
     def test_review_shaped_replies_keep_the_original_rich_text_revision_on_edit(self):
+        """Keep replies attached to their original formatted revision even when their text looks like a review."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         fields = dict(self.fields, content='<h2>Projects</h2><p><strong>Built</strong> a scheduler.</p>',
                       content_format='html')
@@ -306,6 +319,7 @@ class FeedbackAPITests(unittest.TestCase):
                 self.assertEqual((saved['line_number'], saved['line_text']), (2, 'Built a scheduler.'))
 
     def test_owner_followup_with_review_headings_can_be_edited_as_free_text(self):
+        """Allow an owner to replace a follow-up with plain text even if it previously had review headings."""
         resume = self.resume()
         content = self.review_text()
         created = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': content})

@@ -18,6 +18,7 @@ READY = ['{"status": "ok"}', '{"status": "ready"}']
 
 
 def response(path, body):
+    """Wrap a body and loopback path in a successful fake HTTP response."""
     return addinfourl(io.BytesIO(body.encode()), {}, 'http://127.0.0.1:5001' + path, 200)
 
 
@@ -76,6 +77,7 @@ class ServiceStateTests(unittest.TestCase):
         get.assert_not_called()
 
     def test_registration_post_reports_500_without_secrets(self):
+        """Report the failed registration POST using its step, path, and status."""
         failure = HTTPError(
             'http://127.0.0.1:5001/register?token=redirect-secret',
             500, 'failure-secret', {}, io.BytesIO(b'body-secret'),
@@ -98,6 +100,7 @@ class ServiceStateTests(unittest.TestCase):
         self.assertIn(b'csrf_token=form-secret', post.data)
 
     def test_get_reports_500_without_the_query_or_response(self):
+        """Report the failed GET using its path and status without the query or response body."""
         failure = HTTPError(
             'http://127.0.0.1:5001/resumes?token=query-secret',
             500, 'failure-secret', {}, io.BytesIO(b'body-secret'),

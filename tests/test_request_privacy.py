@@ -13,6 +13,7 @@ from backend import app, database, feedback_api, sqlite_storage
 
 class RequestPrivacyTests(unittest.TestCase):
     def setUp(self):
+        """Create isolated web and feedback apps for checking private inputs and service logs."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.settings = {
@@ -26,6 +27,7 @@ class RequestPrivacyTests(unittest.TestCase):
             sqlite_storage.init_db()
 
     def test_salted_passwords_and_private_form_input(self):
+        """Check salted hashes, secure session cookies, and responses that omit submitted passwords."""
         password = "fictional-account-password"
         users = []
         with self.assertNoLogs(self.web.logger, level=logging.INFO):
@@ -49,6 +51,7 @@ class RequestPrivacyTests(unittest.TestCase):
         self.assertNotEqual(users[0]["password_hash"], users[1]["password_hash"])
 
     def test_quotes_and_markup_are_data(self):
+        """Store quoted résumé text as data and render its markup as escaped text."""
         text = "O'Brien's <em>sample</em> project with 'quoted' labels"
         with self.web.app_context():
             user = database.create_user("jordan@example.com", "unused")
@@ -63,6 +66,7 @@ class RequestPrivacyTests(unittest.TestCase):
         self.assertNotIn("<em>sample</em>", page.text)
 
     def test_service_logs_route_templates_without_request_values(self):
+        """Log the route template and status while keeping credentials and request values out of the logs."""
         with self.web.app_context():
             user = database.create_user("casey@example.com", "unused")
         service = feedback_api.create_app(self.settings)

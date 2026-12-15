@@ -35,13 +35,13 @@ class FeedbackClient:
         self.key = key
 
     def request(self, method, path, data=None, missing_ok=False, health=False, *, timer_conflict_ok=False):
-        """Send JSON as the signed-in user, with an unauthenticated path for health probes."""
-        headers = {"Accept": "application/json"}
+        """Send JSON with the service key and include user context for ordinary API calls."""
+        headers = {"Accept": "application/json", "Authorization": "Bearer " + self.key}
         if not health:
             user = getattr(g, "user", None)
             if user is None:
                 abort(401)
-            headers.update(Authorization="Bearer " + self.key, **{"X-User-ID": str(user["id"])})
+            headers["X-User-ID"] = str(user["id"])
             tokens = session.get("share_tokens", ())
             if tokens:
                 headers["X-Share-Tokens"] = ",".join(tokens)
@@ -58,22 +58,23 @@ class FeedbackClient:
                     return None
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404, 409):
+            if not health and status in (400, 403, 404, 409):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
             raise FeedbackUnavailable() from None
 
     def is_ready(self):
-        """Return whether the service reports readiness, even if it is unreachable."""
+        """Return True when the service readiness probe accepts its key and reports ready."""
         try:
-            return self.request("GET", "/ready", health=True).get("status") == "ready"
+            response = self.request("GET", "/ready", health=True)
         except FeedbackUnavailable:
             return False
+        return isinstance(response, dict) and response.get("status") == "ready"
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
-        # The service applies its own posting allowance.
         """Return the saved résumé, or None if the service refuses the post."""
+        # The service applies its own posting allowance.
         try:
             return self.request("POST", "/api/resumes", dict(
                 content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token,
@@ -96,8 +97,8 @@ class FeedbackClient:
         return self.request("GET", "/api/resumes?" + query)
 
     def replace_share_link(self, resume_id, owner_id):
-        # The service obtains the owner ID from the authenticated request.
         """Rotate a résumé's share link as the current user and report whether it changed."""
+        # The service obtains the owner ID from the authenticated request.
         return self.request("POST", f"/api/resumes/{resume_id}/share-link")["changed"]
 
     def update_resume(self, resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
@@ -114,8 +115,8 @@ class FeedbackClient:
 
     def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
                        revision_id=None, parent_id=None, review_started_at=None):
-        # The service reads its own review timer when it saves the comment.
         """Post feedback with its optional location and reply context."""
+        # The service reads its own review timer when it saves the comment.
         fields = {"content": content}
         if parent_id is not None:
             fields["parent_id"] = parent_id

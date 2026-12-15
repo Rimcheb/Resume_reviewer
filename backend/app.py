@@ -4,9 +4,11 @@ import os
 import re
 from datetime import datetime
 from flask import Flask, abort, current_app, jsonify, render_template, request
+from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from backend.feedback_client import FeedbackUnavailable
+from backend.demo import seed_demo
 
 from backend import auth, comments, database, resume_limits, resumes, ratings, sqlite_storage
 from backend.rich_text import render_content
@@ -91,11 +93,15 @@ def create_app(config=None):
         static_folder=os.path.join(project_path, "static"),
         instance_path=os.path.join(project_path, "instance"),
     )
+    # Invalidate cookies issued before logins were bound to password changes.
+    application.session_interface = SecureCookieSessionInterface()
+    application.session_interface.salt = "resume-reviewer-login-v2"
     application.config["DATABASE"] = os.getenv(
         "DATABASE_PATH", os.path.join(application.instance_path, "resume_reviewer.sqlite")
     )
     application.config.update(
         DATABASE_URL=os.getenv("DATABASE_URL"),
+        RECOVERY_CONTACT_EMAIL=os.getenv("RECOVERY_CONTACT_EMAIL", "").strip(),
         APP_COMMIT_SHA=os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA"),
         FEEDBACK_API_URL=os.getenv("FEEDBACK_API_URL"),
         FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"),
@@ -119,12 +125,14 @@ def create_app(config=None):
         raise RuntimeError("Set DATABASE_URL to a persistent Postgres database on Vercel.")
 
     database.init_app(application)
+    application.cli.add_command(seed_demo)
     application.before_request(allow_uploads)
     CSRFProtect(application)
     application.register_error_handler(CSRFError, csrf_error)
     application.register_error_handler(400, bad_request)
     application.register_error_handler(413, too_large)
     application.register_error_handler(FeedbackUnavailable, feedback_unavailable)
+    application.cli.add_command(auth.issue_reset)
     application.register_blueprint(auth.bp)
     application.register_blueprint(resumes.bp)
     application.register_blueprint(comments.bp)

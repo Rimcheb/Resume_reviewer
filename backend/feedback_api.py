@@ -112,12 +112,16 @@ def create_app(config=None):
 
     @app.before_request
     def authenticate_web_service():
-        """Authenticate the web service and load the user and share tokens for this request."""
-        if request.endpoint in ("health", "ready"):
+        """Check the service key and load user and share context for API requests."""
+        readiness_probe = request.endpoint == "ready"
+        # Container health checks need no credentials. The web probe sends its key.
+        if request.endpoint == "health" or (readiness_probe and "Authorization" not in request.headers):
             return
         expected = "Bearer " + app.config["FEEDBACK_API_KEY"]
         if not hmac.compare_digest(request.headers.get("Authorization", "").encode(), expected.encode()):
             abort(401)
+        if readiness_probe:
+            return
         try:
             user_id = int(request.headers.get("X-User-ID", ""))
         except ValueError:

@@ -33,8 +33,8 @@ class UploadIsolationTests(unittest.TestCase):
         workers = []
 
         def start_slow_worker(args, **options):
-            # Give a busy runner time to trigger the timeout while the child is still alive.
             """Launch a slow child and record its process ID for the timeout probe."""
+            # Give a busy runner time to trigger the timeout while the child is still alive.
             probe = 'import os, time; print(os.getpid(), flush=True); time.sleep(30)'
             worker = launch([args[0], '-c', probe], **options)
             workers.append((worker, int(worker.stdout.readline())))

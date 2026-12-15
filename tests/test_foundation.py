@@ -1,10 +1,12 @@
 """Exercise the app factory and stable public health/static contracts."""
 
 import tempfile
+import os
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 
 
 class FoundationTests(unittest.TestCase):
@@ -17,7 +19,7 @@ class FoundationTests(unittest.TestCase):
 
     def make_app(self, label):
         """Build a test app with its own labeled database and signing key."""
-        app = create_app({'TESTING': True, 'SECRET_KEY': 'test-only-'+label,
+        app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test-only-'+label,
                           'DATABASE': str(Path(self.temp.name) / (label+'.sqlite'))})
         engine = app.extensions.get('database_engine')
         if engine is not None:
@@ -46,6 +48,21 @@ class FoundationTests(unittest.TestCase):
         self.assertNotIn('FEATURE_FLAG', other.config)
         self.assertNotEqual(self.app.config['SECRET_KEY'], other.config['SECRET_KEY'])
         self.assertEqual(other.test_client().get('/health').json, {'status': 'ok'})
+
+    def test_deployment_settings_do_not_redirect_the_local_fixture(self):
+        """Keep the local test fixture on its own database when deployment settings are present."""
+        with patch.dict(os.environ, {
+            "DATABASE_URL": "invalid-database-url",
+            "FEEDBACK_API_URL": "http://feedback.invalid",
+            "FEEDBACK_API_KEY": "",
+            "VERCEL": "1",
+        }):
+            app = self.make_app("isolated")
+            result = app.test_cli_runner().invoke(args=["init-db"])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertTrue(Path(app.config["DATABASE"]).is_file())
+            self.assertIs(app.extensions["feedback"], app.extensions["storage"])
+
 
     def test_shared_stylesheet_is_served(self):
         """Check that the app serves the shared stylesheet."""

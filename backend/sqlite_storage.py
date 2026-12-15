@@ -706,6 +706,23 @@ def update_display_name(user_id, display_name):
     return True
 
 
+def update_profile(user_id, display_name, bio, review_fields):
+    """Save all validated reviewer profile settings in one transaction."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.display_name = display_name
+        user.expertise_bio = bio
+        user.review_fields = "\n".join(review_fields)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return True
+
+
 def snapshot(resume):
     """Copy the résumé and its feedback request as they appear now."""
     return ResumeRevision(
@@ -754,3 +771,17 @@ def update_expertise_bio(user_id, bio):
         db.rollback()
         raise
     return True
+
+
+def replace_password(user_id, expected_hash, new_hash):
+    """Only one concurrent use of a recovery code can replace the expected hash."""
+    db = get_db()
+    try:
+        result = db.execute(update(User).where(
+            User.id == user_id, User.password_hash == expected_hash
+        ).values(password_hash=new_hash))
+        db.commit()
+        return result.rowcount == 1
+    except Exception:
+        db.rollback()
+        raise

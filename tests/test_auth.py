@@ -3,14 +3,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from werkzeug.security import check_password_hash
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database
 
 class AuthTests(unittest.TestCase):
     def setUp(self):
         """Start the web app with a disposable database and a fresh test client."""
         temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup)
-        self.app=create_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(Path(temp.name)/'test.sqlite'),'SESSION_COOKIE_SECURE':False})
+        self.app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(Path(temp.name)/'test.sqlite'),'SESSION_COOKIE_SECURE':False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         self.app.test_cli_runner().invoke(args=['init-db'])
         self.client=self.app.test_client()

@@ -9,12 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend import database, sqlite_storage
 from backend.models import ResumeRevision
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+from helpers import DiscussionFixture
 
 
-class RevisionTests(unittest.TestCase):
-    setUp = Fixture.setUp
-    login = Fixture.login
+class RevisionTests(DiscussionFixture, unittest.TestCase):
 
     def post_comment(self, content, revision_id):
         """Submit a comment against the supplied résumé version and line."""
@@ -190,6 +188,3 @@ class RevisionTests(unittest.TestCase):
                     database.update_resume(self.resume['id'], 'Must roll back', 'Software', '')
             self.assertEqual(database.get_resume_by_id(self.resume['id'])['content'], 'Resume text')
             self.assertEqual(database.get_current_revision(self.resume['id'])['id'], before['id'])
-
-
-del Fixture

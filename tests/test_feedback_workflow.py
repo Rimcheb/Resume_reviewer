@@ -22,11 +22,13 @@ from backend.models import ReviewStart
 
 class FeedbackWorkflowTests(unittest.TestCase):
     def database_settings(self):
+        """Provide a fresh SQLite database path shared by the web app and feedback service."""
         folder = self.enterContext(tempfile.TemporaryDirectory())
         path = Path(folder) / "workflow.sqlite"
         return {"DATABASE": str(path), "DATABASE_URL": None}
 
     def setUp(self):
+        """Start an isolated feedback server on loopback and configure the web test app to use it."""
         settings = self.database_settings()
         api_key = "workflow-test-key"
         feedback = create_feedback_app({**settings, "TESTING": True, "FEEDBACK_API_KEY": api_key})
@@ -49,6 +51,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.addCleanup(self.web.extensions["database_engine"].dispose)
 
     def submit(self, client, source, action, **fields):
+        """Read a CSRF token from the form page and submit it with the supplied fields."""
         page = client.get(source)
         self.assertEqual(page.status_code, 200, source)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page.text)
@@ -56,6 +59,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         return client.post(action, data={**fields, "csrf_token": token.group(1)})
 
     def register_and_log_in(self, name):
+        """Register a synthetic member and return its signed-in browser."""
         client = self.web.test_client()
         credentials = {"email": f"{name.lower()}@example.com", "password": "workflow-test-password"}
         registered = self.submit(client, "/register", "/register", display_name=name, **credentials)
@@ -67,11 +71,13 @@ class FeedbackWorkflowTests(unittest.TestCase):
         return client
 
     def share_path(self, page):
+        """Extract the path from the résumé’s private share link."""
         link = re.search(r'id="share-link" readonly value="([^"]+)"', page.text)
         self.assertIsNotNone(link)
         return urlsplit(link.group(1)).path
 
     def post_review(self, peer, path, **answers):
+        """Age the saved timer and submit a structured review through the web form."""
         # Age the timer created by the detail page so both services see an eligible review.
         resume_id = int(path.rsplit("/", 1)[1])
         with peer.session_transaction() as session:
@@ -88,6 +94,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         return comment_anchor.removeprefix("comment-")
 
     def test_private_review_and_rating_cross_the_service_boundary(self):
+        """Exercise private sharing, timed feedback, and owner ratings through the live local feedback API."""
         owner = self.register_and_log_in("Writer")
         peer = self.register_and_log_in("Reviewer")
         self.assertEqual(owner.get("/ready").json, {"status": "ready"})
@@ -169,6 +176,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "Set TEST_POSTGRES_URL for Postgres checks")
 class PostgresFeedbackWorkflowTests(FeedbackWorkflowTests):
     def database_settings(self):
+        """Provide a fresh PostgreSQL schema shared by both apps."""
         url = make_url(os.environ["TEST_POSTGRES_URL"])
         engine = create_engine(url, hide_parameters=True)
         self.addCleanup(engine.dispose)
@@ -177,6 +185,7 @@ class PostgresFeedbackWorkflowTests(FeedbackWorkflowTests):
             connection.execute(CreateSchema(schema))
 
         def drop_schema():
+            """Remove the schema created for this workflow test."""
             with engine.begin() as connection:
                 connection.execute(DropSchema(schema, cascade=True))
 

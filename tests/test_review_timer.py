@@ -9,7 +9,7 @@ from unittest import mock
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database, sqlite_storage
 
 ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
@@ -20,7 +20,7 @@ class ReviewTimerTests(unittest.TestCase):
         """Seed a reviewer and résumé for testing the time requirement on peer reviews."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
+        self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
                                'DATABASE': str(Path(self.temp.name) / 'db.sqlite'), 'SESSION_COOKIE_SECURE': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         with self.app.app_context():
@@ -143,6 +143,7 @@ class ReviewTimerTests(unittest.TestCase):
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
     def test_review_requires_a_start_and_accepts_exactly_five_minutes(self):
+        """Reject a missing or early timer and accept the review at exactly five minutes."""
         path = f'/resumes/{self.resume}/comments'
         form = {**ANSWERS, 'line': '1'}
         started_at = 1_700_000_000

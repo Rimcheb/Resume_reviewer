@@ -11,12 +11,16 @@ updating a PR triggers it automatically, including PRs targeting feature branche
   also available through `TEST_POSTGRES_URL` for the Postgres-specific tests added
   by the deployment work. The app's `DATABASE_URL` stays empty so ordinary tests
   continue to use their isolated SQLite fixtures.
+  The **Run browser script tests** step uses Node.js 24 to check the review
+  countdown and upload controls with Node's built-in test runner.
 - **Windows upload tests** runs the upload form, document parser, and worker
   resource-limit checks on Python 3.12 in a Windows virtual environment.
 - **Docker build** runs after the tests pass, when the checked-out code includes
-  a `Dockerfile`. It builds an image without publishing or deploying it. Until
-  the Docker PR (#124) is merged into `main`, this check is skipped on branches
-  without Docker packaging; that is not evidence of a successful image build.
+  a `Dockerfile`. It builds an image without publishing or deploying it. On
+  branches with Compose, it also starts the stack, initializes a disposable
+  Postgres database, and checks the web `/ready` endpoint through the published
+  port. A manual workflow run recreates the containers and verifies a discussion
+  restored from a Postgres backup.
 
 The workflow uses a read-only GitHub token, keeps checkout credentials out of the
 working copy, and does not read deployment secrets or access the live database.
@@ -25,8 +29,9 @@ New runs cancel older runs for the same PR or branch.
 
 ## Using the results
 
-Open a PR's **Checks** tab, select **Python tests**, and inspect **Run the test
-suite** for a failure. Fix the code or test on the same branch and push again.
+Open a PR's **Checks** tab, select **Python tests**, and inspect **Run browser
+script tests** or **Run the test suite** for the failing check. Fix the code or
+test on the same branch and push again.
 The Docker job is skipped if tests fail. Green checks still require a teammate's
 code review; they do not merge a PR automatically.
 
@@ -38,6 +43,12 @@ To run the same unit tests locally after installing the requirements:
 
 ```sh
 python -W error::ResourceWarning -m unittest discover -s tests -v
+```
+
+To run the browser script tests locally, use Node.js 24.
+
+```sh
+node --test tests/browser_controls.test.cjs
 ```
 
 When `TEST_POSTGRES_URL` is not set, the optional Postgres-specific tests skip.

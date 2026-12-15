@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend import database
 
 class StorageTests(unittest.TestCase):
@@ -16,7 +16,7 @@ class StorageTests(unittest.TestCase):
             destination = Path(folder) / 'backup.sqlite'
             invalid_contents = b'Invalid SQLite fixture'
             source.write_bytes(invalid_contents)
-            app = create_app({'TESTING': True, 'SECRET_KEY': 'test-only',
+            app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test-only',
                               'DATABASE': str(source), 'DATABASE_URL': None})
             try:
                 runner = app.test_cli_runner()
@@ -44,7 +44,7 @@ class StorageTests(unittest.TestCase):
         """Require explicit storage setup and keep existing records and constraints intact."""
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'db.sqlite'
-            app=create_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
+            app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})
             try:
                 self.assertFalse(path.exists())
                 runner=app.test_cli_runner()
