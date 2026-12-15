@@ -5,6 +5,7 @@ from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 from backend import database
+from backend.review_rules import review_content
 from backend.sqlite_upgrade import upgrade_db
 from test_identity import IdentityTests as Fixture
 
@@ -73,12 +74,24 @@ class ReplyTests(unittest.TestCase):
         with self.app.app_context():
             member = database.create_user('third@example.org', 'test', 'Third member')
         self.login(member['id'])
-        self.assertEqual(self.reply().status_code, 303)
+        content, error = review_content(dict(clarity='Clear', formatting='One page',
+                                             role_fit='Relevant', top_changes='Add a date'))
+        self.assertIsNone(error)
+        self.assertEqual(self.reply(comment=content).status_code, 303)
         with self.app.app_context():
             reply = database.list_comments(self.resume['id'])[-1]
             self.assertEqual(reply['revision_id'], self.revision)
             self.assertIsNone(reply['review_seconds'])
             self.assertEqual(database.review_balance(member['id'])['given'], 0)
+
+        edit = f'/comments/{reply["id"]}/edit'
+        self.assertIn('name="comment"', self.client.get(edit).text)
+        self.assertEqual(self.post(edit, {'comment': 'A short clarification.'}).status_code, 303)
+        with self.app.app_context():
+            edited = database.get_comment_by_id(reply['id'])
+            self.assertEqual(edited['content'], 'A short clarification.')
+            self.assertEqual(edited['parent_id'], self.parent['id'])
+            self.assertEqual(edited['revision_id'], self.revision)
 
     def test_storage_leaves_the_timer_when_a_reply_is_given_review_timing(self):
         with self.app.app_context():

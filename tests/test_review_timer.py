@@ -10,7 +10,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
 from backend.app import create_app
-from backend import comments, database, sqlite_storage
+from backend import database, sqlite_storage
 
 ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
 
@@ -79,12 +79,12 @@ class ReviewTimerTests(unittest.TestCase):
     def test_two_submissions_can_consume_the_same_timer_only_once(self):
         self.open_minutes_ago(6)
         checked_timer = Barrier(2, timeout=15)
-        original_timing = comments.review_timing
+        get_review_start = database.get_review_start
 
-        def wait_after_read(resume_id):
-            timing = original_timing(resume_id)
+        def wait_after_read(resume_id, reviewer_id):
+            started_at = get_review_start(resume_id, reviewer_id)
             checked_timer.wait()
-            return timing
+            return started_at
 
         def submit(_):
             client = self.app.test_client()
@@ -92,7 +92,7 @@ class ReviewTimerTests(unittest.TestCase):
                 session["user_id"] = self.peer
             return client.post(f"/resumes/{self.resume}/comments", data={**ANSWERS, "line": "1"})
 
-        with mock.patch.object(comments, "review_timing", side_effect=wait_after_read):
+        with mock.patch.object(database, "get_review_start", side_effect=wait_after_read):
             with ThreadPoolExecutor(max_workers=2) as executor:
                 responses = sorted(executor.map(submit, range(2)), key=lambda response: response.status_code)
         self.assertEqual([response.status_code for response in responses], [303, 400])
@@ -130,6 +130,31 @@ class ReviewTimerTests(unittest.TestCase):
         self.assertEqual(len(self.comments()), 1)
         with self.app.app_context():
             self.assertIsNone(database.get_review_start(self.resume, self.peer))
+
+    def test_review_requires_a_start_and_accepts_exactly_five_minutes(self):
+        path = f'/resumes/{self.resume}/comments'
+        form = {**ANSWERS, 'line': '1'}
+        started_at = 1_700_000_000
+        with mock.patch('backend.comments.time') as clock:
+            clock.time.return_value = started_at + 299
+            missing = self.client.post(path, data=form)
+            self.assertEqual(missing.status_code, 400)
+            self.assertIn('Your review may already be posted.', missing.text)
+            with self.app.app_context():
+                database.start_review(self.resume, self.peer, started_at)
+
+            early = self.client.post(path, data=form)
+            self.assertEqual(early.status_code, 400)
+            self.assertIn('Take about 1 more minute, then post again.', early.text)
+            self.assertEqual(self.comments(), [])
+            with self.app.app_context():
+                self.assertEqual(database.get_review_start(self.resume, self.peer), started_at)
+
+            clock.time.return_value = started_at + 300
+            self.assertEqual(self.client.post(path, data=form).status_code, 303)
+            self.assertEqual(self.comments()[0]['review_seconds'], 300)
+            with self.app.app_context():
+                self.assertIsNone(database.get_review_start(self.resume, self.peer))
 
     def test_head_does_not_start_a_review(self):
         url = f'/resumes/{self.resume}'

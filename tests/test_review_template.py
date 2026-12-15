@@ -5,7 +5,7 @@ from pathlib import Path
 
 from backend.app import create_app
 from backend import database, sqlite_storage
-from backend.comments import review_sections
+from backend.review_rules import review_sections
 
 ANSWERS = {'clarity': 'Fix typos', 'formatting': 'One page', 'role_fit': 'Add SQL', 'top_changes': '1. Lead with impact'}
 
