@@ -18,6 +18,42 @@ class ProfileTests(unittest.TestCase):
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         return self.client.post(path, data={**data, 'csrf_token': token})
 
+    def test_legacy_name_update_leaves_other_profile_fields_alone(self):
+        """An actionless POST may only change the display name."""
+        self.assertIn('name="action" value="save_profile"', self.client.get('/account').text)
+        self.post('/account', dict(action='save_profile', display_name='Alex',
+                                   expertise_bio='Original', review_fields=['Finance']))
+        response = self.post('/account', dict(display_name='Morgan', expertise_bio='Ignored',
+                                              review_fields=['Research']))
+        self.assertEqual(response.status_code, 303)
+        with self.app.app_context():
+            user = database.get_user_by_id(self.owner['id'])
+            self.assertEqual(user['display_name'], 'Morgan')
+            self.assertEqual(user['expertise_bio'], 'Original')
+            self.assertEqual(user['review_fields'], ['Finance'])
+
+    def test_combined_profile_validates_before_saving_and_keeps_edits(self):
+        """Reject the whole update while redisplaying the attempted edits."""
+        saved = dict(display_name='Alex', expertise_bio='Original', review_fields=['Finance'])
+        self.assertEqual(self.post('/account', {'action': 'save_profile', **saved}).status_code, 303)
+        edits = dict(display_name='Morgan', expertise_bio='New bio', review_fields=['Research'])
+        for invalid in (dict(display_name='bad@name'), dict(expertise_bio='x' * 501),
+                        dict(review_fields=['Research', 'unknown'])):
+            with self.subTest(invalid=invalid):
+                submitted = {**edits, **invalid}
+                response = self.post('/account', {'action': 'save_profile', **submitted})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('role="alert"', response.text)
+                self.assertIn(submitted['display_name'], response.text)
+                self.assertIn(submitted['expertise_bio'], response.text)
+                self.assertRegex(response.text, r'value="Research"\s+checked')
+                with self.app.app_context():
+                    user = database.get_user_by_id(self.owner['id'])
+                    self.assertEqual({key: user[key] for key in saved}, saved)
+        page = self.client.get('/account').text
+        self.assertIn(f'href="/reviewers/{self.owner["id"]}"', page)
+        self.assertEqual(self.client.get(f'/reviewers/{self.owner["id"]}').status_code, 200)
+
     def test_public_profile_has_name_fields_bio_without_private_account_data(self):
         self.assertEqual(self.post('/account/fields', {'review_fields': ['Data science', 'Software engineering', 'invalid']}).status_code, 303)
         self.assertEqual(self.post('/account/bio', {'expertise_bio': 'Built Python projects and reviewed internship résumés.'}).status_code, 303)

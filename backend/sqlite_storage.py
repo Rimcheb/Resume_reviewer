@@ -706,6 +706,23 @@ def update_display_name(user_id, display_name):
     return True
 
 
+def update_profile(user_id, display_name, bio, review_fields):
+    """Save all validated reviewer profile settings in one transaction."""
+    db = get_db()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        user.display_name = display_name
+        user.expertise_bio = bio
+        user.review_fields = "\n".join(review_fields)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return True
+
+
 def snapshot(resume):
     """Copy the résumé and its feedback request as they appear now."""
     return ResumeRevision(

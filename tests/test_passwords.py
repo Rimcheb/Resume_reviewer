@@ -51,14 +51,17 @@ class PasswordTests(unittest.TestCase):
         other = self.app.test_client()
         for client in (self.client, other):
             self.assertEqual(self.login(client, self.current).status_code, 303)
+        self.assertNotIn("<details open>", self.client.get("/account").text)
         fields = dict(self.fields, action="change_password", current_password=self.current, user_id=self.peer["id"])
         self.assertEqual(self.client.post("/account", data=fields).status_code, 400)
         for invalid in ({"current_password": "incorrect"}, {"new_password": "short"},
                         {"confirmation": "different"}, {"new_password": "x" * 129}):
             result = self.post(self.client, "/account", **{**fields, **invalid})
             self.assertEqual(result.status_code, 400)
+            self.assertIn("<details open>", result.text)
             self.assertNotIn(self.new, result.text)
         self.assertEqual(self.post(self.client, "/account", **fields).location, "/login")
+        self.assertIn("Password updated. Log in with your new password.", self.client.get("/login").text)
         for client in (self.client, other):
             self.assertEqual(client.get("/account").status_code, 302)
         self.assertEqual(self.login(self.client, self.current).status_code, 400)

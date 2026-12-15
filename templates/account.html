@@ -1,53 +1,76 @@
 {% extends "base.html" %}
 {% block title %}Your account | Resume Reviewer{% endblock %}
-{% block page_class %} narrow-page account-page{% endblock %}
+{% block page_class %} account-page{% endblock %}
 {% block content %}
-<header class="page-heading"><div><h1>Your account</h1><p>Manage the name shown beside your feedback.</p></div></header>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<form class="card editor" method="post" action="{{ url_for('auth.account') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="display_name">Public display name or username</label>
-    <input id="display_name" name="display_name" maxlength="80" value="{{ g.user.display_name }}" required>
-    <p class="note">Visible beside your comments and on your reviewer profile. Avoid private contact information.</p>
-    <button type="submit">Save display name</button>
-</form>
-<form class="card editor after-card" id="expertise" method="post" action="{{ url_for('auth.expertise_bio') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="expertise_bio">Expertise bio (optional)</label>
-    <textarea id="expertise_bio" name="expertise_bio" maxlength="500" rows="4" aria-describedby="bio-help">{{ bio_value if bio_value is not none else g.user.expertise_bio }}</textarea>
-    <p id="bio-help">Up to 500 characters. Visible to signed-in members on your reviewer profile. Describe relevant experience and avoid private contact information.</p>
-    <button type="submit">Save expertise bio</button>
-</form>
-<p><a href="{{ url_for('ratings.reviewer', user_id=g.user.id) }}">View your reviewer profile</a></p>
-<form class="card editor after-card" method="post" action="{{ url_for('auth.account') }}">
-    <h2>Change password</h2>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="change_password">
-    <label for="current-password">Current password</label>
-    <input id="current-password" name="current_password" type="password" maxlength="128"
-           autocomplete="current-password" required>
-    {% include "new_password.html" %}
-    <button type="submit">Change password</button>
-</form>
-<div class="account-summary after-card">
-    <p>You are logged in as {{ g.user["email"] }}.</p>
-    <p>You have reviewed {{ balance.given }} resume{{ "" if balance.given == 1 else "s" }} and posted
-        {{ balance.posted }}. You can post your first resume right away. After that, review someone
-        else's resume to post another. Resume Reviewer never asks for payment.</p>
-    {% if remaining_posts %}
-    <p>You can post {{ remaining_posts }} more resume{{ "" if remaining_posts == 1 else "s" }}.
-        <a class="action" href="{{ url_for('resumes.new') }}">Submit a resume</a></p>
-    {% else %}
-    <p><a class="action" href="{{ url_for('resumes.feed') }}">Review a resume</a> to post another one.</p>
-    {% endif %}
+<header class="page-heading">
+    <div>
+        <h1>Your account</h1>
+        <p>Manage your reviewer profile and account settings.</p>
+    </div>
+</header>
+<div class="account-layout">
+    <form class="card editor reviewer-settings" method="post" action="{{ url_for('auth.account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save_profile">
+        <header class="form-actions">
+            <h2>Reviewer profile</h2>
+            <a href="{{ url_for('ratings.reviewer', user_id=g.user.id) }}">View reviewer profile <span aria-hidden="true">&nearr;</span></a>
+        </header>
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        <label for="display_name">Display name</label>
+        <input id="display_name" name="display_name" maxlength="80" value="{{ profile.display_name }}" aria-describedby="name-help" required>
+        <p class="note" id="name-help">Shown beside your feedback and on your reviewer profile. Avoid private contact information.</p>
+
+        <label for="expertise_bio" id="expertise">Expertise bio</label>
+        <textarea id="expertise_bio" name="expertise_bio" maxlength="500" rows="3" aria-describedby="bio-help"
+                  placeholder="Share what kinds of resumes you can help with.">{{ profile.expertise_bio }}</textarea>
+        <p class="note" id="bio-help">Optional, up to 500 characters. Visible to signed-in members. Avoid private contact information.</p>
+
+        <div class="review-preferences">
+            {% include "field_checkboxes.html" %}
+        </div>
+        <button type="submit">Save profile</button>
+    </form>
+
+    <div class="account-sidebar">
+        <section class="card">
+            <h2>Resume activity</h2>
+            <dl class="activity-counts">
+                <div><dt>Reviewed</dt><dd>{{ balance.given }}</dd></div>
+                <div><dt>Posted</dt><dd>{{ balance.posted }}</dd></div>
+            </dl>
+            <div class="posting-allowance">
+                {% if remaining_posts %}
+                <h3>You can post {{ remaining_posts }} more resume{{ "" if remaining_posts == 1 else "s" }}.</h3>
+                <a class="action" href="{{ url_for('resumes.new') }}">Submit a resume</a>
+                {% else %}
+                <h3>Review a resume to post another.</h3>
+                <a class="action" href="{{ url_for('resumes.feed') }}">Review a resume</a>
+                {% endif %}
+            </div>
+            <details class="note">
+                <summary>How posting works</summary>
+                <p>You can post your first resume right away. Review someone else's resume to earn another submission. Resume Reviewer never asks for payment.</p>
+            </details>
+        </section>
+        <section class="card">
+            <h2>Account &amp; security</h2>
+            <p><strong>Signed in as</strong><br>{{ g.user.email }}</p>
+            {# Keep password errors visible without requiring another click. #}
+            <details{% if password_error %} open{% endif %}>
+                <summary class="action secondary-action">Change password</summary>
+                {% if password_error %}<p role="alert">{{ password_error }}</p>{% endif %}
+                <form class="editor" method="post" action="{{ url_for('auth.account') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="change_password">
+                    <label for="current-password">Current password</label>
+                    <input id="current-password" name="current_password" type="password" maxlength="128"
+                           autocomplete="current-password" required>
+                    {% include "new_password.html" %}
+                    <button type="submit">Change password</button>
+                </form>
+            </details>
+        </section>
+    </div>
 </div>
-<form class="card editor after-card" method="post" action="{{ url_for('auth.review_fields') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% include "field_checkboxes.html" %}
-    <button type="submit">Save fields</button>
-</form>
-<form class="after-card" method="post" action="{{ url_for('auth.logout') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">Log out</button>
-</form>
 {% endblock %}

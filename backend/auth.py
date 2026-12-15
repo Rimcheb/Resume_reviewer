@@ -208,33 +208,72 @@ def valid_display_name(value):
     )
 
 
-def account_page(error=None, bio_value=None):
-    """Show posting credits and profile settings, including after a validation error."""
+def valid_expertise_bio(bio):
+    """Allow plain text with tabs and line breaks up to the profile limit."""
+    return len(bio) <= 500 and all(
+        not unicodedata.category(c).startswith("C") or c in "\n\t\r" for c in bio
+    )
+
+
+def account_page(error=None, profile=None, password_error=None):
+    """Render saved settings or the submitted profile after a validation error."""
     balance = database.review_balance(g.user["id"])
-    return render_template("account.html", balance=balance, remaining_posts=remaining_posts(balance),
-                           fields=FIELDS, chosen=g.user["review_fields"], error=error, bio_value=bio_value)
+    profile = profile or g.user
+    return render_template(
+        "account.html", balance=balance, remaining_posts=remaining_posts(balance),
+        fields=FIELDS, chosen=profile["review_fields"], profile=profile,
+        error=error, password_error=password_error,
+    )
 
 
 @bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
-    """Show the current user's account without exposing password data."""
-    if request.method == "POST" and request.form.get("action") == "change_password":
+    """Show account settings or handle one of the two independent forms."""
+    if request.method == "GET":
+        return account_page()
+
+    action = request.form.get("action")
+    if action == "change_password":
         current = request.form.get("current_password", "")
         if not passwords.valid_password(current) or not check_password_hash(g.user["password_hash"], current):
-            return account_page(error="Check your current password."), 400
+            return account_page(password_error="Check your current password."), 400
         error = save_password(g.user)
         if error:
-            return account_page(error=error), 400
+            return account_page(password_error=error), 400
         return password_changed()
-    if request.method == "POST":
-        display_name = request.form.get("display_name", "").strip()
-        if not valid_display_name(display_name):
-            return account_page(error="Use a display name with 1 to 80 characters, without @ or control characters."), 400
-        database.update_display_name(g.user["id"], display_name)
+
+    if action not in (None, "save_profile"):
+        return account_page(error="Unknown account action."), 400
+
+    display_name = request.form.get("display_name", "")
+    name = display_name.strip()
+    profile = {**g.user, "display_name": display_name}
+    if action == "save_profile":
+        profile["expertise_bio"] = request.form.get("expertise_bio", "")
+        profile["review_fields"] = chosen_fields(request.form)
+
+    if not valid_display_name(name):
+        error = "Use a display name with 1 to 80 characters, without @ or control characters."
+        return account_page(error=error, profile=profile), 400
+
+    if action is None:
+        # Legacy forms edit only the name, so never write back other profile values.
+        database.update_display_name(g.user["id"], name)
         flash("Display name updated.")
         return redirect(url_for("auth.account"), code=303)
-    return account_page()
+
+    # Validate the entire form before replacing any saved profile data.
+    bio = profile["expertise_bio"].strip()
+    if not valid_expertise_bio(bio):
+        error = "Keep your expertise bio within 500 characters and remove unsupported control characters."
+    elif any(field not in FIELDS for field in request.form.getlist("review_fields")):
+        error = "Choose only the listed review fields."
+    else:
+        database.update_profile(g.user["id"], name, bio, profile["review_fields"])
+        flash("Profile updated.", "success")
+        return redirect(url_for("auth.account"), code=303)
+    return account_page(error=error, profile=profile), 400
 
 
 @bp.get("/")
@@ -259,9 +298,10 @@ def review_fields():
 def expertise_bio():
     """Allow members to change only their own optional public expertise bio."""
     bio = request.form.get("expertise_bio", "").strip()
-    if len(bio) > 500 or any(unicodedata.category(c).startswith("C") and c not in "\n\t\r" for c in bio):
+    if not valid_expertise_bio(bio):
         return account_page(
-            bio_value=bio, error="Keep your expertise bio within 500 characters and remove unsupported control characters."), 400
+            profile={**g.user, "expertise_bio": bio},
+            error="Keep your expertise bio within 500 characters and remove unsupported control characters."), 400
     database.update_expertise_bio(g.user["id"], bio)
     flash("Your expertise bio was saved.")
     return redirect(url_for("auth.account", _anchor="expertise"), code=303)
