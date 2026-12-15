@@ -32,6 +32,11 @@ def allow_uploads():
             abort(413)
 
 
+def bad_request(error):
+    """Give malformed form submissions a way to recover."""
+    return render_template("error.html", message="Check your entries and reload the form before trying again."), 400
+
+
 def too_large(error):
     """Explain a request over the body limit instead of showing a bare 413."""
     if request.endpoint in UPLOAD_ENDPOINTS:
@@ -117,6 +122,7 @@ def create_app(config=None):
     application.before_request(allow_uploads)
     CSRFProtect(application)
     application.register_error_handler(CSRFError, csrf_error)
+    application.register_error_handler(400, bad_request)
     application.register_error_handler(413, too_large)
     application.register_error_handler(FeedbackUnavailable, feedback_unavailable)
     application.register_blueprint(auth.bp)
