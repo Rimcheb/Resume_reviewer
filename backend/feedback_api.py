@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
 from backend import database, sqlite_storage
-from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
+from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_timing
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
 from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
@@ -239,14 +239,20 @@ def create_app(config=None):
             abort(400)
         if not isinstance(content, str) or comment_error(content):
             abort(400)
-        spent = None
+        started = spent = None
         if resume["user_id"] != g.user["id"] and parent_id is None:
-            spent = review_seconds(resume_id)
-            if number is None or review_sections(content) is None or spent is None or spent < MIN_REVIEW_SECONDS:
+            started, spent = review_timing(resume_id)
+            if number is None or review_sections(content) is None:
                 abort(400)
-        created = database.create_comment(resume_id, g.user["id"], content, spent, number, quote,
-                                          revision_id=revision_id, parent_id=parent_id)
-        return jsonify(created), 201, {"Location": url_for("comment", comment_id=created["id"])}
+            if spent is None or spent < MIN_REVIEW_SECONDS:
+                return {"error": "Bad Request", "code": database.REVIEW_TIMER_NOT_READY}, 400
+        comment = database.create_comment(
+            resume_id, g.user["id"], content, spent, number, quote,
+            revision_id=revision_id, parent_id=parent_id, review_started_at=started,
+        )
+        if comment is None:
+            abort(409)
+        return jsonify(comment), 201, {"Location": url_for("comment", comment_id=comment["id"])}
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):

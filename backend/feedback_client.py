@@ -6,11 +6,22 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from flask import abort, g, session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import BadRequest, Forbidden
+
+from backend.database import REVIEW_TIMER_NOT_READY, CommentRejected
 
 
 class FeedbackUnavailable(Exception):
     """The web app could not complete a request to its feedback service."""
+
+
+def _review_timer_rejected(error):
+    """Recognize the feedback API's timer-specific validation error."""
+    try:
+        payload = json.load(error)
+    except (OSError, ValueError):
+        return False
+    return isinstance(payload, dict) and payload.get("code") == REVIEW_TIMER_NOT_READY
 
 
 class FeedbackClient:
@@ -23,7 +34,7 @@ class FeedbackClient:
         self.url = url.rstrip("/")
         self.key = key
 
-    def request(self, method, path, data=None, missing_ok=False, health=False):
+    def request(self, method, path, data=None, missing_ok=False, health=False, *, timer_conflict_ok=False):
         """Send JSON as the signed-in user, with an unauthenticated path for health probes."""
         headers = {"Accept": "application/json"}
         if not health:
@@ -42,10 +53,12 @@ class FeedbackClient:
                 return json.load(response)
         except HTTPError as error:
             status = error.code
-            error.close()
+            with error:
+                if timer_conflict_ok and (status == 409 or (status == 400 and _review_timer_rejected(error))):
+                    return None
             if status == 404 and missing_ok:
                 return None
-            if status in (400, 403, 404):
+            if status in (400, 403, 404, 409):
                 abort(status)
             raise FeedbackUnavailable() from None
         except (URLError, OSError, ValueError):
@@ -59,8 +72,8 @@ class FeedbackClient:
             return False
 
     def create_resume(self, user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
-        """Return the saved résumé, or None if the service refuses the post."""
         # The service applies its own posting allowance.
+        """Return the saved résumé, or None if the service refuses the post."""
         try:
             return self.request("POST", "/api/resumes", dict(
                 content=content, target_field=target_field, feedback_request=feedback_request, share_token=share_token,
@@ -83,8 +96,8 @@ class FeedbackClient:
         return self.request("GET", "/api/resumes?" + query)
 
     def replace_share_link(self, resume_id, owner_id):
-        """Rotate a résumé's share link as the current user and report whether it changed."""
         # The service obtains the owner ID from the authenticated request.
+        """Rotate a résumé's share link as the current user and report whether it changed."""
         return self.request("POST", f"/api/resumes/{resume_id}/share-link")["changed"]
 
     def update_resume(self, resume_id, content, target_field, feedback_request, share_token=..., *, content_format="plain"):
@@ -99,9 +112,10 @@ class FeedbackClient:
         """Ask the service to delete a résumé and report whether it changed."""
         return self.request("DELETE", f"/api/resumes/{resume_id}")["changed"]
 
-    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
-        """Post feedback with its optional location and reply context."""
+    def create_comment(self, resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                       revision_id=None, parent_id=None, review_started_at=None):
         # The service reads its own review timer when it saves the comment.
+        """Post feedback with its optional location and reply context."""
         fields = {"content": content}
         if parent_id is not None:
             fields["parent_id"] = parent_id
@@ -109,7 +123,10 @@ class FeedbackClient:
             fields["revision_id"] = revision_id
         if line_number is not None:
             fields.update(line_number=line_number, line_text=line_text)
-        return self.request("POST", f"/api/resumes/{resume_id}/comments", fields)
+        try:
+            return self.request("POST", f"/api/resumes/{resume_id}/comments", fields, timer_conflict_ok=True)
+        except BadRequest:
+            raise CommentRejected() from None
 
     def list_comments(self, resume_id):
         """Fetch the discussion attached to a résumé."""

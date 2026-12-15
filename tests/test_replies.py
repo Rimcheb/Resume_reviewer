@@ -86,6 +86,19 @@ class ReplyTests(unittest.TestCase):
             self.assertIsNone(reply['review_seconds'])
             self.assertEqual(database.review_balance(member['id'])['given'], 0)
 
+    def test_storage_leaves_the_timer_when_a_reply_is_given_review_timing(self):
+        """Preserve the timer and credit balance when saving a reply with timing fields."""
+        with self.app.app_context():
+            member = database.create_user('third@example.org', 'test', 'Third member')
+            resume_id = self.resume['id']
+            started = database.start_review(resume_id, member['id'], 12345)
+            reply = database.create_comment(resume_id, member['id'], 'A reply', review_seconds=360,
+                                            parent_id=self.parent['id'], review_started_at=started)
+            self.assertEqual(reply['revision_id'], self.revision)
+            self.assertIsNone(reply['review_seconds'])
+            self.assertEqual(database.get_review_start(resume_id, member['id']), started)
+            self.assertEqual(database.review_balance(member['id'])['given'], 0)
+
     def test_parent_delete_preserves_replies_and_removes_rating(self):
         """Keep replies visible when their parent is deleted and drop the parent's rating."""
         self.reply()
@@ -123,7 +136,9 @@ class ReplyTests(unittest.TestCase):
         """Keep the selected parent on validation retry and clear the thread on résumé deletion."""
         response = self.reply(comment='')
         self.assertEqual(response.status_code, 400)
-        self.assertIn(f'name="parent_id" value="{self.parent["id"]}"', response.get_data(as_text=True))
+        page = response.get_data(as_text=True)
+        self.assertIn(f'name="parent_id" value="{self.parent["id"]}"', page)
+        self.assertIn(f'name="revision_id" value="{self.revision}"', page)
         self.assertEqual(self.client.post(f'/resumes/{self.resume["id"]}/comments', data={'comment': 'No token', 'parent_id': self.parent['id']}).status_code, 400)
         self.reply()
         with self.app.app_context():
