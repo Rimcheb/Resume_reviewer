@@ -318,16 +318,23 @@ def create_comment(resume_id, author_id, content, review_seconds=None, line_numb
             if db.scalar(timer) is None:
                 db.rollback()
                 return None
+        invalid_context = None
         if parent_id is not None:
             parent = db.get(Comment, parent_id)
             if (parent is None or parent.resume_id != resume_id
                     or parent.is_deleted or parent.parent_id is not None):
-                raise ValueError("Choose an available original comment on this résumé.")
-            revision_id = parent.revision_id
-        if revision_id is not None:
+                invalid_context = "Choose an available original comment on this résumé."
+            else:
+                revision_id = parent.revision_id
+        if invalid_context is None and revision_id is not None:
             revision = db.get(ResumeRevision, revision_id)
             if revision is None or revision.resume_id != resume_id:
-                raise ValueError("Revision does not belong to this résumé.")
+                invalid_context = "Revision does not belong to this résumé."
+        if invalid_context is not None:
+            if sqlite and db.get(Resume, resume_id) is None:
+                db.rollback()
+                return None
+            raise ValueError(invalid_context)
         if sqlite and review_seconds is None:
             # Check the parent in the same statement that inserts the follow-up.
             followup = select(

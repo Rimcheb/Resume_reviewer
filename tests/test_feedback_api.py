@@ -386,6 +386,32 @@ class FeedbackAPITests(unittest.TestCase):
             self.assertEqual(database.review_balance(peer_id)['given'], 1)
             self.assertEqual(len(database.list_comments(resume_id)), 3)
 
+    def test_review_reports_a_resume_deleted_before_the_timer_write(self):
+        resume = self.resume()
+        resume_id = resume['id']
+        with self.app.app_context():
+            started = int(time.time()) - 360
+            database.start_review(resume_id, self.peer['id'], started)
+            revision_id = database.get_current_revision(resume_id)['id']
+        content, error = review_content(dict(clarity='Explain the outcome.', formatting='Use headings.',
+                                             role_fit='Name the role.', top_changes='Show a project.'))
+        self.assertIsNone(error)
+        create_comment = database.create_comment
+
+        def delete_before_save(resume_id, *args, **kwargs):
+            self.assertTrue(database.delete_resume(resume_id))
+            return create_comment(resume_id, *args, **kwargs)
+
+        with patch.object(database, 'create_comment', side_effect=delete_before_save):
+            response = self.call('POST', f'/api/resumes/{resume_id}/comments', {
+                'content': content, 'revision_id': revision_id, 'line_number': 1, 'line_text': resume['content'],
+            }, self.peer)
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn('Location', response.headers)
+        with self.app.app_context():
+            self.assertIsNone(database.get_review_start(resume_id, self.peer['id']))
+            self.assertEqual(database.review_balance(self.peer['id'])['given'], 0)
+
     def test_owner_cannot_rate_their_own_followup(self):
         resume = self.resume()
         result = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': 'My follow-up'})
