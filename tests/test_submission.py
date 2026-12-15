@@ -6,6 +6,7 @@ from test_auth import AuthTests
 class SubmissionTests(unittest.TestCase):
     setUp = AuthTests.setUp
     def sign_in(self):
+        """Create an owner and peer, then sign in the owner in the test client."""
         with self.app.app_context():
             self.owner=database.create_user('owner@example.com','unused')
             self.peer=database.create_user('peer@example.com','unused')
@@ -13,10 +14,12 @@ class SubmissionTests(unittest.TestCase):
         page=self.client.get('/resumes/new').get_data(as_text=True)
         self.token=re.search(r'name="csrf_token" value="([^"]+)"',page).group(1)
     def submit(self,**overrides):
+        """Submit a default résumé while allowing individual form fields to be overridden."""
         data={'resume':'First line\n<script>example</script>','target_field':'Software engineering','feedback_request':'Check clarity','csrf_token':self.token,'user_id':self.peer['id']}
         data.update(overrides)
         return self.client.post('/resumes',data=data)
     def test_save_display_escape_session_owner_and_access(self):
+        """Check saved résumés use session ownership and escape text for authorized viewers."""
         self.sign_in();response=self.submit();self.assertEqual(response.status_code,303)
         page=self.client.get(response.location).get_data(as_text=True)
         self.assertIn('&lt;script&gt;example&lt;/script&gt;',page)
@@ -29,6 +32,7 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(self.app.test_client().get(response.location).status_code,302)
         self.assertEqual(self.client.get('/resumes/9999').status_code,404)
     def test_validation_keeps_draft_and_csrf_prevents_write(self):
+        """Keep an invalid submission as a draft and prevent writes without a form token."""
         self.sign_in()
         for payload in ({'target_field':''},{'resume':' '},{'resume':'x'*20001},{'target_field':'x'*101},{'feedback_request':'x'*1001}):
             with self.subTest(payload=list(payload)):
@@ -38,6 +42,7 @@ class SubmissionTests(unittest.TestCase):
         self.assertIn('class="message-error"',response.get_data(as_text=True))
         self.assertEqual(self.submit(csrf_token='invalid').status_code,400)
     def test_readable_date_preserves_exact_timestamp_in_title(self):
+        """Display a readable date and keep the exact timestamp in the title attribute."""
         from backend.app import readable_date
         self.assertEqual(readable_date('2026-11-05 14:03:22'),'Nov 5, 2026')
         self.assertEqual(readable_date('unknown'),'unknown')
@@ -45,6 +50,7 @@ class SubmissionTests(unittest.TestCase):
         self.assertIn('<time title=',self.client.get(response.location).get_data(as_text=True))
 
     def test_upgrade_preserves_legacy_text_and_creates_backup(self):
+        """Upgrade legacy plain résumé text without losing it and confirm a backup exists."""
         from backend.sqlite_upgrade import upgrade_db
         import sqlite3
         from contextlib import closing

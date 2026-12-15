@@ -84,6 +84,7 @@ def login_required(view):
     """Protect a route while keeping its original function name."""
     @wraps(view)
     def protected_view(*args, **kwargs):
+        """Redirect anonymous visitors to login and preserve their requested destination."""
         if g.user is None:
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
         return view(*args, **kwargs)

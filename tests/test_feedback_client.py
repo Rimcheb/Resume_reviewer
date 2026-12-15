@@ -15,6 +15,7 @@ from backend.feedback_client import FeedbackClient
 
 class FeedbackClientTests(unittest.TestCase):
     def setUp(self):
+        """Build a web app wired to a test feedback-service URL and key."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.app = create_app({'TESTING': True, 'DATABASE_URL': None,
@@ -25,6 +26,7 @@ class FeedbackClientTests(unittest.TestCase):
         self.app.test_cli_runner().invoke(args=['init-db'])
 
     def test_service_identity_comes_from_session_not_supplied_author(self):
+        """Confirm the outbound request uses session identity instead of the given author ID."""
         with self.app.test_request_context('/', headers={'X-User-ID': '9999'}):
             g.user = {'id': 7}
             client = self.app.extensions['feedback']
@@ -36,6 +38,7 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertEqual(sent.full_url, 'http://feedback:10000/api/resumes/3/comments')
 
     def test_outage_marks_web_unready_and_returns_a_plain_retryable_page(self):
+        """Check that an API outage makes the web app unready and shows a retry message."""
         web = self.app.test_client()
         from backend import database
         with self.app.app_context():
@@ -53,5 +56,6 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertNotIn('test-api-key', response.text)
 
     def test_configured_service_requires_a_key(self):
+        """Reject feedback-service configuration without an authentication key."""
         with self.assertRaises(RuntimeError):
             FeedbackClient('http://feedback:10000', '')

@@ -12,6 +12,7 @@ from backend.feedback_api import create_app
 
 class FeedbackAPITests(unittest.TestCase):
     def setUp(self):
+        """Build an isolated feedback API and seed the users needed for authorization tests."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.app = create_app({'TESTING': True, 'DATABASE_URL': None,
@@ -26,18 +27,21 @@ class FeedbackAPITests(unittest.TestCase):
         self.fields = dict(content='Built a scheduling tool.', target_field='Software engineering', feedback_request='Check clarity.')
 
     def call(self, method, path, data=None, user=None):
+        """Send a JSON request with the test service key and selected user's ID."""
         return self.client.open(path, method=method, json=data, headers={
             'Authorization': 'Bearer test-internal-key',
             'X-User-ID': str((user or self.owner)['id']),
         })
 
     def resume(self):
+        """Create the fixture résumé through the API and check its resource location."""
         result = self.call('POST', '/api/resumes', self.fields)
         self.assertEqual(result.status_code, 201)
         self.assertEqual(result.location, f'/api/resumes/{result.json["id"]}')
         return result.json
 
     def test_authentication_required_even_with_a_forged_user_header(self):
+        """Reject a direct API request that supplies an identity without service authentication."""
         self.assertEqual(self.client.get('/health').status_code, 200)
         self.assertEqual(self.client.get('/ready').status_code, 200)
         for headers in ({}, {'X-User-ID': str(self.owner['id'])},
@@ -50,12 +54,14 @@ class FeedbackAPITests(unittest.TestCase):
             self.assertEqual(result.json, {'error': 'Unauthorized'})
 
     def test_method_not_allowed_returns_json_and_allow_header(self):
+        """Check that an unsupported method returns JSON and preserves the Allow header."""
         result = self.call('PUT', '/api/resumes')
         self.assertEqual(result.status_code, 405)
         self.assertEqual(result.json, {'error': 'Method Not Allowed'})
         self.assertEqual(set(result.headers['Allow'].split(', ')), {'GET', 'HEAD', 'OPTIONS', 'POST'})
 
     def test_private_formatted_resume_preserves_format_and_audience_on_edit(self):
+        """Confirm editing a formatted private résumé preserves its content format and audience."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         fields = dict(self.fields, content='<p>Original</p>', content_format='html')
         created = self.call('POST', '/api/resumes', dict(fields, share_token='private-link'))
@@ -69,6 +75,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(saved['share_token'], 'private-link')
 
     def test_resume_permissions_validation_and_pagination(self):
+        """Exercise permission checks, input validation, and paging in the résumé API."""
         record = self.resume()
         path = f'/api/resumes/{record["id"]}'
         self.assertEqual(record['user_id'], self.owner['id'])
@@ -88,6 +95,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path).json['content'], 'Updated text')
 
     def test_only_the_owner_can_replace_a_private_link(self):
+        """Check that only the résumé owner can rotate its share link."""
         resume = self.resume()
         path = f'/api/resumes/{resume["id"]}'
         self.assertFalse(self.call('POST', path + '/share-link').json['changed'])
@@ -101,6 +109,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(updated['content'], resume['content'])
 
     def test_comments_ratings_names_and_deletion(self):
+        """Exercise discussion and rating changes and confirm the API returns public names."""
         resume = self.resume()
         path = f'/api/resumes/{resume["id"]}'
         sections = dict(clarity='Explain the outcome.', formatting='Use headings.', role_fit='Name the role.', top_changes='Show a project.')
@@ -145,6 +154,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('GET', path).status_code, 404)
 
     def test_owner_cannot_rate_their_own_followup(self):
+        """Reject a résumé owner's attempt to rate their own follow-up comment."""
         resume = self.resume()
         result = self.call('POST', f'/api/resumes/{resume["id"]}/comments', {'content': 'My follow-up'})
         cp = f'/api/comments/{result.json["id"]}'
@@ -152,6 +162,7 @@ class FeedbackAPITests(unittest.TestCase):
         self.assertEqual(self.call('PUT', cp + '/exaggeration', {'flagged': 1}).status_code, 403)
 
     def test_bad_json_and_body_limits_are_rejected_without_server_errors(self):
+        """Return client errors for invalid JSON or an oversized request body."""
         for payload in ([], None, 'text', {'content': []}):
             self.assertEqual(self.call('POST', '/api/resumes', payload).status_code in (400, 415), True)
         response = self.call('POST', '/api/resumes', {**self.fields, 'content': 'x' * 270000})

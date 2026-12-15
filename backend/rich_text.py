@@ -16,10 +16,12 @@ SIZE_CLASSES = {'ql-size-small', 'ql-size-large', 'ql-size-huge'}
 class TextContent(HTMLParser):
     """Collect text for empty-content and visible-length validation."""
     def __init__(self):
+        """Initialize an HTML parser that collects decoded text fragments."""
         super().__init__(convert_charrefs=True)
         self.parts = []
 
     def handle_data(self, data):
+        """Save a text fragment in the order it appeared in the HTML."""
         self.parts.append(data)
 
 

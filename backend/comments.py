@@ -60,6 +60,7 @@ def resume_lines(resume):
 
 
 def line_count(resume):
+    """Return the number of lines available for comments on the résumé."""
     return len(resume_lines(resume))
 
 

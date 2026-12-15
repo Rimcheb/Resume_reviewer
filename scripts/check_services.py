@@ -64,14 +64,17 @@ def read_state(path):
 
 class Browser:
     def __init__(self, base):
+        """Keep a separate cookie jar for one fictional account."""
         self.base = base
         self.client = build_opener(HTTPCookieProcessor(CookieJar()))
 
     def get(self, path):
+        """Load a local page with this browser's cookies and return its text."""
         with self.client.open(self.base + path, timeout=20) as response:
             return response.read().decode()
 
     def post(self, page, path, **fields):
+        """Read the form token, submit the fields, and return the final path and page text."""
         token = page_value(self.get(page), r'name="csrf_token"[^>]*value="([^"]+)"',
                            f"the CSRF token on {page}")
         body = urlencode({**fields, 'csrf_token': token}).encode()
@@ -80,6 +83,7 @@ class Browser:
 
 
 def main():
+    """Create a local sample discussion or verify it using a saved state file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('create', 'verify'))
     parser.add_argument('--url', default='http://localhost:5001')

@@ -15,6 +15,7 @@ ANSWERS = {'clarity': 'My draft', 'formatting': 'One page', 'role_fit': 'Add SQL
 
 class ReviewTimerTests(unittest.TestCase):
     def setUp(self):
+        """Seed a reviewer and résumé for testing the time requirement on peer reviews."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.app = create_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
@@ -30,6 +31,7 @@ class ReviewTimerTests(unittest.TestCase):
             session['user_id'] = self.peer
 
     def open_minutes_ago(self, minutes):
+        """Record a review start time the given number of minutes in the past."""
         self.client.get(f'/resumes/{self.resume}')          # records when the reviewer opened it
         with self.app.app_context():
             db = sqlite_storage.get_db()
@@ -37,10 +39,12 @@ class ReviewTimerTests(unittest.TestCase):
             db.commit()
 
     def comments(self):
+        """Read the comments currently stored on the fixture résumé."""
         with self.app.app_context():
             return database.list_comments(self.resume)
 
     def test_early_post_keeps_draft_for_retry_without_javascript(self):
+        """Keep an early review draft available for resubmission without JavaScript."""
         self.open_minutes_ago(4)
         response = self.client.post(f'/resumes/{self.resume}/comments', data={**ANSWERS, 'line': '1'})
         page = response.get_data(as_text=True)
@@ -56,9 +60,11 @@ class ReviewTimerTests(unittest.TestCase):
         self.assertEqual(len(self.comments()), 1)
 
     def test_failed_save_leaves_the_timer_so_a_retry_posts_once(self):
+        """Keep the start time after a failed write and save only one review on retry."""
         self.open_minutes_ago(6)
         real_delete = sqlite_storage.delete
         def failing_delete(table):
+            """Force the timer deletion to fail so the review transaction can be tested."""
             if table is sqlite_storage.ReviewStart:
                 raise OperationalError('clear timer', {}, Exception())
             return real_delete(table)

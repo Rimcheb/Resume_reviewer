@@ -13,6 +13,7 @@ class RichTextTests(unittest.TestCase):
     login = test_identity.IdentityTests.login
 
     def setUp(self):
+        """Create a signed-in résumé owner and an isolated app for format validation."""
         test_identity.IdentityTests.setUp(self)
         # The owner has used the first free post. One peer review earns the next.
         with self.app.app_context():
@@ -27,6 +28,7 @@ class RichTextTests(unittest.TestCase):
                     'content_format': content_format, 'target_field': target_field, 'feedback_request': ''})
 
     def test_html_disabled_until_editor_integration(self):
+        """Reject HTML submissions while the rich-text feature is disabled."""
         page = self.client.get('/resumes/new').get_data(as_text=True)
         self.assertNotIn('data-resume-editor', page)
         self.assertEqual(self.submit('<p>Example</p>').status_code, 400)
@@ -53,6 +55,7 @@ class RichTextTests(unittest.TestCase):
                 self.assertIn('&lt;ul&gt;&lt;li&gt;Project&lt;/li&gt;&lt;/ul&gt;', page)
 
     def test_formatting_sanitized_saved_rendered_and_reopened(self):
+        """Sanitize supported formatting before saving and verify it on display and reopen."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         response = self.submit('<h2 onclick="bad()">Education</h2><p><strong>School</strong><em>Degree</em><span class="ql-size-large evil">Large</span></p><ul><li>Project</li></ul><script>bad()</script><img src=x onerror=bad()>')
         self.assertEqual(response.status_code, 303)
@@ -76,6 +79,7 @@ class RichTextTests(unittest.TestCase):
         self.assertIn('<u>Updated</u>', self.client.get(response.location).get_data(as_text=True))
 
     def test_empty_invalid_and_oversize_submissions_rejected(self):
+        """Reject empty, invalid, and oversized formatted submissions."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         for content in ('<p><br></p>', '<p>&nbsp;\u200b</p>', '<script>only script</script>', '<img src=x>', '<p>'+'x'*20001+'</p>', '<p>'+' '*100001+'</p>'):
             with self.subTest(content=content[:40]):
@@ -86,12 +90,14 @@ class RichTextTests(unittest.TestCase):
         self.assertEqual(self.submit('<p>Forbidden</p>', path=f'/resumes/{self.resume["id"]}/edit').status_code, 403)
 
     def test_plain_text_is_never_inferred_as_html(self):
+        """Treat ordinary résumé text as plain even if it resembles markup."""
         result = self.submit('<strong>literal</strong>', 'plain')
         page = self.client.get(result.location).get_data(as_text=True)
         self.assertIn('&lt;strong&gt;literal&lt;/strong&gt;', page)
         self.assertEqual(str(render_content('<script>bad()</script><p>Safe</p>', 'html')), '<p>Safe</p>')
 
     def test_create_and_edit_redact_across_formatting(self):
+        """Remove contact details split across formatting tags on creation and edit."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         response = self.submit('<p><strong>Contact:</strong> sam@<em>example.org</em></p>')
         self.assertEqual(response.status_code, 303)
@@ -106,12 +112,14 @@ class RichTextTests(unittest.TestCase):
             self.assertEqual(saved['content'], '<p>[phone]<b></b></p><p>2019 - 2023 Analyst</p>')
 
     def test_length_limit_also_applies_after_contact_redaction(self):
+        """Enforce the visible-text size limit after redacting contact details."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         response = self.submit('<p>' + 'a@b.c ' * 3000 + '</p>')
         self.assertEqual(response.status_code, 400)
         self.assertIn('20,000 characters', response.get_data(as_text=True))
 
     def test_version_three_upgrade_marks_existing_resumes_plain(self):
+        """Classify existing résumé content as plain text when migrating version three."""
         with closing(sqlite3.connect(self.path)) as conn:
             conn.execute('ALTER TABLE resumes DROP COLUMN content_format')
             conn.execute('PRAGMA user_version = 3')

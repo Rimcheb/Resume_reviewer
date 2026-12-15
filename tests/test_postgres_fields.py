@@ -9,10 +9,12 @@ from backend.fields import ALIASES, CANONICAL, normalize_field, postgres_field
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_URL'), 'Set TEST_POSTGRES_URL for Postgres checks')
 class PostgresFieldTests(unittest.TestCase):
     def setUp(self):
+        """Connect to the configured Postgres test database and register engine cleanup."""
         self.engine = create_engine(os.environ['TEST_POSTGRES_URL'], hide_parameters=True)
         self.addCleanup(self.engine.dispose)
 
     def test_normalization_matches_python(self):
+        """Compare Postgres role normalization with the Python implementation."""
         labels = list(ALIASES) + list(CANONICAL)
         labels += [' SWE ', ' SOFTWARE\t ENGINEERING INTERN ', 'Data scientist internship',
                    'Unlisted role', 'SWE-not-real', '', '%', '_', ' ' * 101 + 'SWE']
@@ -22,6 +24,7 @@ class PostgresFieldTests(unittest.TestCase):
         self.assertEqual(actual, [(label, normalize_field(label)) for label in labels])
 
     def test_filter_happens_before_pagination(self):
+        """Confirm the role filter is applied before taking a page of results."""
         rows = values(column('id', Integer), column('label', String), name='sample').data([
             (1, 'Unknown'), (2, 'SWE'), (3, 'Finance'),
             (4, 'Software Engineering intern'), (5, 'software developer'),

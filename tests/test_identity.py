@@ -12,6 +12,7 @@ from backend.sqlite_upgrade import upgrade_db
 
 class IdentityTests(unittest.TestCase):
     def setUp(self):
+        """Create a disposable app and test accounts for public identity checks."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = str(Path(self.temp.name) / 'test.sqlite')
@@ -28,10 +29,12 @@ class IdentityTests(unittest.TestCase):
         self.login(self.owner['id'])
 
     def login(self, user_id):
+        """Set the active user directly in the test client's session."""
         with self.client.session_transaction() as session:
             session['user_id'] = user_id
 
     def post_account(self, data):
+        """Fetch the account form token and submit the requested profile changes."""
         page = self.client.get('/account').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         return self.client.post('/account', data={**data, 'csrf_token': token})
@@ -107,6 +110,7 @@ class IdentityTests(unittest.TestCase):
         self.assertIn('Resume text', self.client.get(detail_url).get_data(as_text=True))
 
     def test_names_and_ownership_visible_without_private_email(self):
+        """Show public names and ownership on résumés while keeping email addresses private."""
         detail = self.client.get(f'/resumes/{self.resume["id"]}').get_data(as_text=True)
         self.assertIn('Sam</a>', detail)
         self.assertNotIn('private-peer@example.com', detail)
@@ -118,6 +122,7 @@ class IdentityTests(unittest.TestCase):
         self.assertNotIn('Your résumé', self.client.get('/resumes').get_data(as_text=True))
 
     def test_name_update_uses_session_identity_and_escapes_html(self):
+        """Update the signed-in account and render its public name with HTML escaping."""
         response = self.post_account({'display_name': '<b>Alex</b>', 'user_id': self.peer['id']})
         self.assertEqual(response.status_code, 303)
         with self.app.app_context():
@@ -127,6 +132,7 @@ class IdentityTests(unittest.TestCase):
         self.assertNotIn('<b>Alex</b>', page)
 
     def test_invalid_names_and_csrf_rejected(self):
+        """Reject invalid public names and requests without a valid form token."""
         for name in (' ', 'x' * 81, 'email@example.com', 'hidden\x00name'):
             with self.subTest(name=name):
                 self.assertEqual(self.post_account({'display_name': name}).status_code, 400)
@@ -135,6 +141,7 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(database.get_user_by_id(self.owner['id'])['display_name'], 'Alex')
 
     def test_existing_account_migration_preserves_data_and_is_repeatable(self):
+        """Upgrade an existing account twice and preserve its saved data."""
         with closing(sqlite3.connect(self.path)) as conn:
             conn.execute('ALTER TABLE users DROP COLUMN display_name')
             conn.execute('PRAGMA user_version = 2')
@@ -150,6 +157,7 @@ class IdentityTests(unittest.TestCase):
         self.assertFalse((Path(self.temp.name) / 'unused.sqlite').exists())
 
     def test_registration_saves_public_name(self):
+        """Confirm registration stores the chosen public display name."""
         client = self.app.test_client()
         page = client.get('/register').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
@@ -162,12 +170,14 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(database.get_user_by_email('new@example.com')['display_name'], 'Taylor')
 
     def test_anonymous_account_updates_redirect(self):
+        """Redirect anonymous attempts to update an account to sign-in."""
         self.client = self.app.test_client()
         page = self.client.get('/login').get_data(as_text=True)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
         self.assertEqual(self.client.post('/account', data={'display_name': 'No', 'csrf_token': token}).status_code, 302)
 
     def test_registration_requires_name_and_preserves_first_error(self):
+        """Keep the first validation error when registration also lacks a display name."""
         client = self.app.test_client()
         token = re.search(r'name="csrf_token" value="([^"]+)"', client.get('/register').get_data(as_text=True)).group(1)
         for name in ('', '   ', 'email@example.com'):
@@ -185,6 +195,7 @@ class IdentityTests(unittest.TestCase):
         self.assertIn('Enter a valid email', response.get_data(as_text=True))
 
     def test_duplicate_names_have_distinct_public_reviewer_numbers(self):
+        """Distinguish reviewers who chose the same display name by their public numbers."""
         with self.app.app_context():
             duplicate = database.create_user('duplicate@example.com', 'unused', 'Sam')
             database.create_comment(self.resume['id'], duplicate['id'], 'Different advice')
@@ -197,6 +208,7 @@ class IdentityTests(unittest.TestCase):
         self.assertIn('class="badge">Your résumé', self.client.get('/resumes').get_data(as_text=True))
 
     def test_version_three_upgrade_adds_identity_without_losing_flags(self):
+        """Upgrade a version-three fixture with identity fields while retaining feedback flags."""
         with self.app.app_context():
             comment = database.list_comments(self.resume['id'])[0]
             database.flag_exaggeration(comment['id'], 1)

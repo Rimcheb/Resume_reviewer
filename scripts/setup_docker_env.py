@@ -5,6 +5,7 @@ import secrets
 
 
 def main():
+    """Prepare the local Docker environment file with any missing settings."""
     path = Path('.env')
     if path.exists() and path.is_symlink():
         raise SystemExit('Use a regular local .env file, not a symlink.')
