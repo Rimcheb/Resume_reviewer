@@ -18,6 +18,7 @@
                    autocomplete="current-password" required>
             <button type="submit">Log in</button>
         </form>
+        <p><a href="{{ url_for('auth.login', reset=1) }}">Forgot password?</a></p>
         <p class="after-card"><a href="{{ url_for('auth.register', next=next_url) }}">Create an account</a></p>
     </div>
 </div>

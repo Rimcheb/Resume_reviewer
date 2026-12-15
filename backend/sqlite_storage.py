@@ -754,3 +754,17 @@ def update_expertise_bio(user_id, bio):
         db.rollback()
         raise
     return True
+
+
+def replace_password(user_id, expected_hash, new_hash):
+    """Only one concurrent use of a recovery code can replace the expected hash."""
+    db = get_db()
+    try:
+        result = db.execute(update(User).where(
+            User.id == user_id, User.password_hash == expected_hash
+        ).values(password_hash=new_hash))
+        db.commit()
+        return result.rowcount == 1
+    except Exception:
+        db.rollback()
+        raise
