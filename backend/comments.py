@@ -123,6 +123,8 @@ def create(resume_id):
             if comment is not None:
                 return redirect(url_for("resumes.detail", resume_id=resume_id,
                                         _anchor=f"comment-{comment['id']}"), code=303)
+            if database.get_resume_by_id(resume_id) is None:
+                abort(404)
             error = review_wait_error(None) if is_review else "The comment could not be saved. Try again."
             reopen_resume = is_review
             spent = None
