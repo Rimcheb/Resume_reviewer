@@ -31,6 +31,15 @@ class PrivateShareTests(unittest.TestCase):
         with self.app.app_context():
             return database.get_resume_by_id(self.resume)['share_token']
 
+    def test_head_share_link_redirects_without_changing_the_session(self):
+        client = self.as_owner()
+        response = client.head('/r/tok-1')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f'/resumes/{self.resume}')
+        self.assertEqual(response.data, b'')
+        with client.session_transaction() as session:
+            self.assertNotIn('share_tokens', session)
+
     def in_browse(self):
         with self.app.app_context():
             return any(r['id'] == self.resume for r in database.list_resumes())
@@ -105,6 +114,31 @@ class PrivateShareTests(unittest.TestCase):
         page = client.get('/r/tok-1', follow_redirects=True).get_data(as_text=True)
         self.assertIn('Resume text', page)
 
+    def test_comment_author_can_delete_after_the_share_link_is_replaced(self):
+        reviewer = self.app.test_client()
+        with self.app.app_context():
+            reviewer_id = database.create_user('reviewer@example.com', 'x', 'Sam')['id']
+            comment_id = database.create_comment(self.resume, reviewer_id, 'My review')['id']
+        with reviewer.session_transaction() as session:
+            session['user_id'] = reviewer_id
+        discussion = f'/resumes/{self.resume}'
+        delete_page = f'/comments/{comment_id}/delete'
+        self.assertEqual(reviewer.get('/r/tok-1', follow_redirects=True).status_code, 200)
+        self.assertIn(f'<a href="{discussion}#comment-{comment_id}">Cancel</a>',
+                      reviewer.get(delete_page).text)
+
+        self.assertEqual(self.as_owner().post(discussion + '/share-link').status_code, 303)
+        self.assertEqual(reviewer.get(discussion).status_code, 404)
+        confirmation = reviewer.get(delete_page)
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertIn('<a href="/resumes">Cancel</a>', confirmation.text)
+        result = reviewer.post(delete_page, follow_redirects=True)
+        self.assertEqual((result.status_code, result.request.path), (200, '/resumes'))
+        self.assertIn('Comment deleted.', result.text)
+        with self.app.app_context():
+            self.assertIsNone(database.get_comment_by_id(comment_id))
+
+    @patch("backend.review_credits.FREE_POSTS", 2)
     def test_notices_name_the_real_audience(self):
         client = self.as_owner()
         detail = client.get(f'/resumes/{self.resume}').get_data(as_text=True)

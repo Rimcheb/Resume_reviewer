@@ -1,14 +1,16 @@
 """Create the web app and connect its small components."""
 
 import os
+import re
 from datetime import datetime
-from flask import Flask, abort, render_template, request
+from flask import Flask, abort, current_app, jsonify, render_template, request
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from backend.feedback_client import FeedbackUnavailable
 
-from backend import auth, comments, database, resumes, ratings, sqlite_storage
+from backend import auth, comments, database, resume_limits, resumes, ratings, sqlite_storage
 from backend.rich_text import render_content
+from backend.uploads import upload_size_error
 
 
 def csrf_error(error):
@@ -16,7 +18,7 @@ def csrf_error(error):
     return render_template("error.html", message="Please reload the form and try again."), 400
 
 
-UPLOAD_ENDPOINTS = ("resumes.create", "resumes.edit", "resumes.import_file")
+UPLOAD_ENDPOINTS = ("resumes.create", "resumes.edit", "resumes.import_file", "resumes.preview")
 
 
 def allow_uploads():
@@ -25,7 +27,7 @@ def allow_uploads():
     Registered before CSRFProtect, whose own hook reads the form before any view runs.
     """
     if request.endpoint in UPLOAD_ENDPOINTS:
-        request.max_content_length = resumes.MAX_UPLOAD_BYTES + 256 * 1024  # Allow for the rest of the form.
+        request.max_content_length = resume_limits.MAX_UPLOAD_BYTES + 256 * 1024  # Allow for the rest of the form.
         if request.content_length is not None and request.content_length > request.max_content_length:
             abort(413)
 
@@ -33,7 +35,7 @@ def allow_uploads():
 def too_large(error):
     """Explain a request over the body limit instead of showing a bare 413."""
     if request.endpoint in UPLOAD_ENDPOINTS:
-        message = resumes.TOO_BIG
+        message = upload_size_error()
     else:
         message = "That request is too large."
     return render_template("error.html", message=message), 413
@@ -51,6 +53,16 @@ def readable_date(value):
 def health():
     """Confirm the web server is responding; does not check a database."""
     return {"status": "ok"}
+
+
+def version():
+    """Identify the deployed code without needing a working database."""
+    commit = current_app.config.get("APP_COMMIT_SHA") or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        commit = "unknown"
+    response = jsonify(commit=commit)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def ready():
@@ -79,6 +91,7 @@ def create_app(config=None):
     )
     application.config.update(
         DATABASE_URL=os.getenv("DATABASE_URL"),
+        APP_COMMIT_SHA=os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA"),
         FEEDBACK_API_URL=os.getenv("FEEDBACK_API_URL"),
         FEEDBACK_API_KEY=os.getenv("FEEDBACK_API_KEY"),
         SECRET_KEY=os.getenv("SECRET_KEY"),
@@ -112,4 +125,5 @@ def create_app(config=None):
     application.register_blueprint(ratings.bp)
     application.add_url_rule("/health", view_func=health)
     application.add_url_rule("/ready", view_func=ready)
+    application.add_url_rule("/version", view_func=version)
     return application

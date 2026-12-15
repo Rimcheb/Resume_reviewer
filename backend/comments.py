@@ -9,11 +9,12 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from backend.rich_text import formatted_lines
 from backend import database
 from backend.auth import login_required
-from backend.permissions import require_owner, require_viewer
+from backend.permissions import can_view, require_owner, require_viewer
 
 bp = Blueprint("comments", __name__)
 COMMENT_LIMIT = 5000
 SECTION_LIMIT = 1200  # four sections plus labels stay under COMMENT_LIMIT
+MISSING_REVIEW_TIMER = "Your review may already be posted. Check the résumé page."
 
 # The review template from the survey: (form name, label, hint).
 SECTIONS = (
@@ -35,15 +36,14 @@ def review_started(resume_id):
 
 
 def timer_context(elapsed):
-    """Template values for the review countdown; locked until the minimum has passed."""
-    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS,
-            "locked": elapsed is not None and elapsed < MIN_REVIEW_SECONDS}
+    """Template values for the optional browser countdown."""
+    return {"elapsed": elapsed, "min_review": MIN_REVIEW_SECONDS, "target_review": TARGET_REVIEW_SECONDS}
 
 
-def review_seconds(resume_id):
-    """Seconds since the signed-in reviewer opened the resume, or None if they never did."""
+def review_timing(resume_id):
+    """Read the current timer and its elapsed seconds for this reviewer."""
     started = database.get_review_start(resume_id, g.user["id"])
-    return None if started is None else int(time.time()) - started
+    return started, None if started is None else int(time.time()) - started
 
 
 def comment_error(content):
@@ -123,42 +123,88 @@ def review_sections(content):
 @bp.post("/resumes/<int:resume_id>/comments")
 @login_required
 def create(resume_id):
-    """Save a review from the template, or a free-text follow-up from the resume owner."""
+    """Save a structured review, an owner follow-up, or a direct reply."""
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
     require_viewer(resume)
+    raw_parent = request.form.get("parent_id", "")
+    try:
+        parent_id = int(raw_parent) if raw_parent else None
+    except ValueError:
+        abort(400)
+    parent = database.get_comment_by_id(parent_id) if parent_id is not None else None
+    if parent_id is not None and (parent is None or parent["resume_id"] != resume_id or parent["is_deleted"] or parent["parent_id"] is not None):
+        abort(400)
     is_owner = resume["user_id"] == g.user["id"]
-    spent = None
-    line_number, line_problem = line_error(request.form.get("line", ""), resume, required=not is_owner)
-    if is_owner:  # owner follow-ups are not timed, and the line is optional
+    started = spent = None
+    line = request.form.get("line", "")
+    reopen_resume = False
+    is_review = not is_owner and parent is None
+    raw_revision = parent["revision_id"] if parent else request.form.get("revision_id", "")
+    revision_id = None
+    reviewed = resume
+    if raw_revision:
+        try:
+            revision_id = int(raw_revision)
+        except ValueError:
+            abort(400)
+        reviewed = database.get_revision(resume_id, revision_id)
+        if reviewed is None:
+            abort(400)
+    line_number, line_problem = line_error(line, reviewed, required=is_review)
+    if not is_review:  # follow-ups and direct replies use free text
         content = request.form.get("comment", "")
         error = comment_error(content)
     else:
-        spent = review_seconds(resume_id)
+        started, spent = review_timing(resume_id)
         content, error = review_content(request.form)
     error = error or line_problem
-    if error is None and not is_owner:
+    if error is None and is_review:
         if spent is None:
-            error = "Open the resume page and read it before posting a review."
+            error = MISSING_REVIEW_TIMER
+            reopen_resume = True
         elif spent < MIN_REVIEW_SECONDS:
             minutes = math.ceil((MIN_REVIEW_SECONDS - spent) / 60)
             error = (f"Reviews need at least {MIN_REVIEW_SECONDS // 60} minutes. "
                      f"Take about {minutes} more minute{'s' if minutes > 1 else ''}, then post again.")
-    if error is not None:
-        # The draft is kept; an early review also keeps the countdown, with posting still locked.
-        return render_template("comment_form.html", resume=resume, content=content or "",
-                               error=error, comment_limit=COMMENT_LIMIT, comment=None,
-                               sections=None if is_owner else SECTIONS,
-                               section_limit=SECTION_LIMIT, values=request.form,
-                               line=request.form.get("line", ""), line_count=line_count(resume),
-                               line_required=not is_owner, version=resume_version(resume),
-                               **timer_context(spent)), 400
-    line_text = resume_lines(resume)[line_number - 1] if line_number else None
-    comment = database.create_comment(resume_id, g.user["id"], content, review_seconds=spent,
-                                      line_number=line_number, line_text=line_text)
-    return redirect(url_for("resumes.detail", resume_id=resume_id,
-                            _anchor=f"comment-{comment['id']}"), code=303)
+    if error is None:
+        line_text = resume_lines(reviewed)[line_number - 1] if line_number else None
+        try:
+            comment = database.create_comment(
+                resume_id, g.user["id"], content, review_seconds=spent,
+                line_number=line_number, line_text=line_text, revision_id=revision_id,
+                parent_id=parent_id, review_started_at=started,
+            )
+        except database.CommentRejected:
+            error = "Check your comment and try posting this draft again."
+            if line_number is not None and revision_id is None:
+                current_resume = database.get_resume_by_id(resume_id)
+                if current_resume is None:
+                    abort(404)
+                require_viewer(current_resume)
+                current_lines = resume_lines(current_resume)
+                if line_number > len(current_lines) or current_lines[line_number - 1] != line_text:
+                    line = ""
+                    reopen_resume = True
+                    error = "The resume changed while you were posting. Check it and choose the line again."
+                resume = reviewed = current_resume
+        else:
+            if comment is not None:
+                return redirect(url_for("resumes.detail", resume_id=resume_id,
+                                        _anchor=f"comment-{comment['id']}"), code=303)
+            error = MISSING_REVIEW_TIMER if is_review else "The comment could not be saved. Try again."
+            reopen_resume = is_review
+            spent = None
+    # Keep the draft, its context, and any still-active countdown.
+    return render_template("comment_form.html", resume=resume, content=content or "",
+                           error=error, comment_limit=COMMENT_LIMIT, comment=None,
+                           sections=SECTIONS if is_review else None,
+                           section_limit=SECTION_LIMIT, values=request.form,
+                           revision_id=revision_id or "", parent_id=parent_id, parent=parent,
+                           line=line, line_count=line_count(reviewed), reopen_resume=reopen_resume,
+                           line_required=is_review, version=resume_version(reviewed),
+                           **timer_context(spent)), 400
 
 
 @bp.route("/comments/<int:comment_id>/edit", methods=["GET", "POST"])
@@ -166,7 +212,7 @@ def create(resume_id):
 def edit(comment_id):
     """Let only the comment author edit the text, keeping its author and resume."""
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     require_owner(comment["author_id"])
     resume = database.get_resume_by_id(comment["resume_id"])
@@ -175,7 +221,7 @@ def edit(comment_id):
     require_viewer(resume)  # lost access to a private resume: can still delete, not edit
     content = comment["content"]
     # A template review stays a template review; owner follow-ups and older comments stay free text.
-    values = review_sections(content) if comment["author_id"] != resume["user_id"] else None
+    values = review_sections(content) if comment["author_id"] != resume["user_id"] and comment["parent_id"] is None else None
     structured = values is not None
     error = None
     status = 200
@@ -199,6 +245,14 @@ def edit(comment_id):
                            section_limit=SECTION_LIMIT, values=values), status
 
 
+def discussion_url(resume_id, *, anchor=None):
+    """Return to Browse if this commenter has lost access to the discussion."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is not None and can_view(resume):
+        return url_for("resumes.detail", resume_id=resume_id, _anchor=anchor)
+    return url_for("resumes.feed")
+
+
 @bp.get("/comments/<int:comment_id>/delete")
 @login_required
 def confirm_delete(comment_id):
@@ -212,8 +266,7 @@ def confirm_delete(comment_id):
         label="Delete comment",
         message="This will permanently delete your comment.",
         delete_url=url_for("comments.delete", comment_id=comment_id),
-        cancel_url=url_for("resumes.detail", resume_id=comment["resume_id"],
-                           _anchor=f"comment-{comment_id}"),
+        cancel_url=discussion_url(comment["resume_id"], anchor=f"comment-{comment_id}"),
     )
 
 
@@ -222,10 +275,27 @@ def confirm_delete(comment_id):
 def delete(comment_id):
     """Let only the comment author delete it; the resume itself remains."""
     comment = database.get_comment_by_id(comment_id)
-    if comment is None:
+    if comment is None or comment["is_deleted"]:
         abort(404)
     require_owner(comment["author_id"])
+    return_url = discussion_url(comment["resume_id"])
     if not database.delete_comment(comment_id):
         abort(404)
     flash("Comment deleted.")
-    return redirect(url_for("resumes.detail", resume_id=comment["resume_id"]), code=303)
+    return redirect(return_url, code=303)
+
+
+@bp.get("/comments/<int:comment_id>/reply")
+@login_required
+def reply(comment_id):
+    """Open a direct reply while applying the résumé’s current access policy."""
+    parent = database.get_comment_by_id(comment_id)
+    if parent is None or parent["is_deleted"] or parent["parent_id"] is not None:
+        abort(404)
+    resume = database.get_resume_by_id(parent["resume_id"])
+    if resume is None:
+        abort(404)
+    require_viewer(resume)
+    return render_template("comment_form.html", resume=resume, comment=None,
+        content="", error=None, comment_limit=COMMENT_LIMIT, parent=parent,
+        parent_id=parent["id"], revision_id=parent["revision_id"])

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, parse_qs
 
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, session, url_for
 
-from backend import database
+from backend import database, resume_limits
 from backend.auth import login_required
 from backend.comments import (
     COMMENT_LIMIT,
@@ -21,20 +21,20 @@ from backend.comments import (
     review_started,
     timer_context,
 )
-from backend.uploads import MAX_UPLOAD_BYTES, TOO_BIG, extract_upload, UploadError
+from backend.uploads import UploadError, extract_upload, upload_size_error, upload_size_label
 from backend.models import FIELDS
 from backend.fields import normalize_field
 from backend.permissions import grant_shared_view, require_owner, require_viewer
-from backend.rich_text import HTML_LIMIT, TEXT_LIMIT, prepare_content, redact_formatted
+from backend.review_credits import remaining_posts
+from backend.rich_text import HTML_LIMIT, prepare_content, redact_formatted, text_length_error
 
 bp = Blueprint("resumes", __name__)
 
-RESUME_LIMIT = TEXT_LIMIT
 FEEDBACK_LIMIT = 1000
 PAGE_SIZE = 10
 MAX_PAGE = 1000000
 
-# Bounded repeats (RFC length limits) keep matching linear on 20,000-character input.
+# Bounded repeats (RFC length limits) keep matching linear on long input.
 EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")
 # (555) 123-4567, 555.123.4567, +1 555 123 4567, + then 3-6 digit groups (+44 20 7946 0958),
 # or compact +442079460958. Separators never include a line break, so a date range on the
@@ -57,8 +57,8 @@ def redact(text):
 
 def submission_error(content, target_field, feedback_request, content_format="plain"):
     """Return the first input problem, or None when the submission is valid."""
-    if content_format == "plain" and (not content.strip() or len(content) > RESUME_LIMIT):
-        return f"Enter resume text with 1 to {RESUME_LIMIT:,} characters."
+    if content_format == "plain" and (not content.strip() or len(content) > resume_limits.RESUME_LIMIT):
+        return text_length_error()
     if target_field not in FIELDS:
         return "Choose a target field from the list."
     if len(feedback_request) > FEEDBACK_LIMIT:
@@ -92,22 +92,23 @@ def resumes_allowed(user_id):
     reviews were offered for 30 needed, so a 1:1 exchange has a buffer.
     ponytail: extra reviews only bank more posts; priority matching for them can come later.
     """
-    balance = database.review_balance(user_id)
-    return max(0, balance["given"] + 1 - balance["posted"])
+    return remaining_posts(database.review_balance(user_id))
 
 
 NEED_REVIEW = ("Review someone else's resume first. Each resume you review lets you post one "
                "more of your own. Use Browse resumes above to find one.")
 
 
-def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None):
+def submission_form(content="", target_field="", feedback_request="", error=None, resume=None, content_format="plain", input_mode=None, preview_content=None):
     """Keep form values and limits together for initial display and errors."""
     return render_template(
         "submit_resume.html", content=content, target_field=normalize_field(target_field) or target_field,
         feedback_request=feedback_request, error=error, resume=resume, content_format=content_format,
-        resume_limit=RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
-        html_limit=HTML_LIMIT,
-        max_upload_bytes=MAX_UPLOAD_BYTES, too_big=TOO_BIG, input_mode=input_mode,
+        resume_limit=resume_limits.RESUME_LIMIT, fields=FIELDS, feedback_limit=FEEDBACK_LIMIT,
+        html_limit=HTML_LIMIT, preview_content=preview_content,
+        preview_feedback=redact(feedback_request) if preview_content is not None else None,
+        max_upload_bytes=resume_limits.MAX_UPLOAD_BYTES, upload_size_label=upload_size_label(),
+        too_big=upload_size_error(), input_mode=input_mode,
     )
 
 
@@ -144,6 +145,9 @@ def create():
         g.user["id"], content, redact(target_field.strip()), redact(feedback_request),
         share_token=chosen_share_token(), content_format=content_format,
     )
+    if resume is None:
+        return submission_form(content, target_field, feedback_request, NEED_REVIEW,
+                               content_format=content_format, input_mode="paste"), 403
     session["submitted_resume_id"] = resume["id"]
     return redirect(url_for("resumes.detail", resume_id=resume["id"]), code=303)
 
@@ -156,10 +160,16 @@ def detail(resume_id):
     if resume is None:
         abort(404)
     require_viewer(resume)
+    # Read the snapshot with the displayed text before the review timer commits.
+    current_revision = database.get_current_revision(resume_id)
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
-        elapsed = int(time.time()) - review_started(resume_id)
+        if request.method == "HEAD":
+            started = database.get_review_start(resume_id, g.user["id"])
+        else:
+            started = review_started(resume_id)
+        elapsed = 0 if started is None else int(time.time()) - started
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
@@ -170,12 +180,14 @@ def detail(resume_id):
     page = render_template(
         "view_resume.html", resume=resume, comments=comments, reviews=reviews,
         just_submitted=just_submitted, ratings=database.list_ratings(resume_id),
+        current_revision=current_revision,
         comment_limit=COMMENT_LIMIT, sections=SECTIONS, section_limit=SECTION_LIMIT,
         resume_lines=resume_lines(resume), line_count=line_count(resume), version=resume_version(resume),
         deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
     )
     if just_submitted:
-        session.pop("submitted_resume_id")
+        if request.method == "GET":
+            session.pop("submitted_resume_id")
         response = make_response(page)
         response.cache_control.no_store = True
         return response
@@ -241,7 +253,8 @@ def shared(token):
     resume = database.get_resume_by_token(token) if len(token) <= 64 else None
     if resume is None:
         abort(404)
-    grant_shared_view(token)
+    if request.method == "GET":
+        grant_shared_view(token)
     return redirect(url_for("resumes.detail", resume_id=resume["id"]))
 
 
@@ -289,10 +302,9 @@ def resume_list(user_id=None):
         target_field = normalize_field(target_field)
         if target_field is None:
             abort(400)
-    # Storage normalizes known legacy labels before filtering and pagination.
-    # One extra row tells us whether a next page exists without counting all rows.
-    # Soft match: on the community feed, resumes in the member's review fields come first.
+    # Use preferences only when browsing the unfiltered community feed.
     preferred = g.user["review_fields"] if user_id is None and not target_field else []
+    # One extra row tells us whether a next page exists without counting all rows.
     records = database.list_resumes(user_id, target_field, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
                                     preferred)
     if page > 1 and not records:
@@ -339,22 +351,26 @@ def import_file(resume_id=None):
 def review_upload(upload, resume=None):
     """Fill the editable form with imported text, or keep the draft on error."""
     pasted = request.form.get("resume", "")
+    original_format = request.form.get("content_format", "plain")
+    if original_format not in ("plain", "html"):
+        original_format = "plain"
     target = request.form.get("target_field", "")
     feedback = request.form.get("feedback_request", "")
     if upload is None or not upload.filename:
-        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume), 400
+        return submission_form(pasted, target, feedback, "Choose a PDF or Word file to upload, or switch to Paste text.", resume, original_format), 400
     try:
         content = extract_upload(upload)
     except UploadError as error:
-        return submission_form(pasted, target, feedback, str(error), resume), error.status
+        return submission_form(pasted, target, feedback, str(error), resume, original_format), error.status
     if content is None:
-        return submission_form(pasted, target, feedback, UNREADABLE_FILE, resume), 400
+        return submission_form(pasted, target, feedback, UNREADABLE_FILE, resume, original_format), 400
     if not content.strip():
         return submission_form(pasted, target, feedback,
-            "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume), 400
-    if len(content) > RESUME_LIMIT:
+            "No readable text was found. Scanned PDFs need text recognition; paste the text or use a text-based PDF/DOCX.", resume, original_format), 400
+    if len(content) > resume_limits.RESUME_LIMIT:
         return submission_form(pasted, target, feedback,
-            "The extracted résumé exceeds 20,000 characters. Use a shorter document or paste the relevant text.", resume), 400
+            f"The extracted résumé exceeds {resume_limits.RESUME_LIMIT:,} characters. "
+            "Use a shorter document or paste the relevant text.", resume, original_format), 400
     flash("File imported. Review the extracted text below, remove private details, and submit when ready. Nothing has been saved yet.")
     return submission_form(content, target, feedback, resume=resume, input_mode="paste")
 
@@ -397,3 +413,48 @@ def submitted_content(content, content_format):
         # A marker can be longer than a short email, so check the stored length too.
         content = prepare_content(content, content_format)
     return content, content_format
+
+
+@bp.get("/resumes/<int:resume_id>/revisions/<int:revision_id>")
+@login_required
+def revision(resume_id, revision_id):
+    """Apply current résumé access rules before showing immutable history."""
+    resume = database.get_resume_by_id(resume_id)
+    if resume is None:
+        abort(404)
+    require_viewer(resume)
+    record = database.get_revision(resume_id, revision_id)
+    if record is None:
+        abort(404)
+    return render_template("resume_revision.html", resume=resume, revision=record)
+
+
+@bp.post("/resumes/preview")
+@bp.post("/resumes/<int:resume_id>/preview")
+@login_required
+def preview(resume_id=None):
+    """Render the same safe content as detail, preserving form state without writes."""
+    resume = None
+    if resume_id is not None:
+        resume = database.get_resume_by_id(resume_id)
+        if resume is None:
+            abort(404)
+        require_owner(resume["user_id"])
+    elif resumes_allowed(g.user["id"]) == 0:
+        return render_template("error.html", message=NEED_REVIEW), 403
+    upload = request.files.get("resume_file")
+    if wants_upload(upload):
+        return review_upload(upload, resume)
+    content = request.form.get("resume", "")
+    content_format = request.form.get("content_format", "plain")
+    target = normalize_field(request.form.get("target_field", "")) or ""
+    feedback = request.form.get("feedback_request", "")
+    try:
+        clean_content, content_format = submitted_content(content, content_format)
+    except ValueError as error:
+        return submission_form(content, target, feedback, str(error), resume, content_format), 400
+    error = submission_error(clean_content, target, feedback, content_format)
+    if error is not None:
+        return submission_form(content, target, feedback, error, resume, content_format), 400
+    return submission_form(content, target, feedback, resume=resume,
+                           content_format=content_format, preview_content=clean_content)
