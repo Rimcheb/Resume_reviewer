@@ -122,6 +122,33 @@ class RatingButtonStateTests(unittest.TestCase):
         self.assertIn('The owner applied this advice.', review)
         self.assertIn('The owner says this advice pushes them to exaggerate.', review)
 
+    def test_head_keeps_both_feedback_notices_for_the_next_get(self):
+        """Keep rating and applied notices until the next GET displays them."""
+        owner = self.app.test_client()
+        with owner.session_transaction() as session:
+            session['user_id'] = self.owner
+        path = f'/resumes/{self.resume}'
+        actions = f'/comments/{self.unrated}'
+        rating = owner.post(actions + '/rating', data={'helpful': '1'})
+        applied = owner.post(actions + '/applied', data={'applied': '1'})
+        self.assertEqual(rating.status_code, 303)
+        self.assertEqual(applied.status_code, 303)
+
+        head = owner.head(path)
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(head.data, b'')
+
+        first_view = owner.get(path)
+        self.assertEqual(first_view.status_code, 200)
+        for notice in ('Feedback rating saved.', 'Marked as applied.'):
+            self.assertEqual(first_view.text.count(notice), 1)
+        self.assertEqual(head.content_length, first_view.content_length)
+
+        next_view = owner.get(path)
+        self.assertEqual(next_view.status_code, 200)
+        for notice in ('Feedback rating saved.', 'Marked as applied.'):
+            self.assertNotIn(notice, next_view.text)
+
     def test_list_titles_hide_database_ids(self):
         """Keep internal résumé IDs out of the text of list titles."""
         page = self.get('/my-resumes')

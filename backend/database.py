@@ -35,7 +35,7 @@ def update_review_fields(user_id, review_fields):
 
 
 def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
-    """Save validated submission fields and return a plain resume record."""
+    """Save a resume, or return None when the requested posting allowance is used up."""
     return current_app.extensions["feedback"].create_resume(
         user_id, content, target_field, feedback_request, share_token, content_format=content_format
     )

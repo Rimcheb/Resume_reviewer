@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 from backend import database
@@ -60,6 +61,7 @@ class ReplyTests(unittest.TestCase):
         self.assertIn('Original advice', form)
         self.assertIn(f'name="parent_id" value="{self.parent["id"]}"', form)
 
+    @patch("backend.review_credits.FREE_POSTS", 2)
     def test_invalid_cross_resume_and_nested_parents_rejected(self):
         """Reject replies that target another résumé or an existing reply."""
         self.reply()

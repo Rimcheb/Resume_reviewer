@@ -12,7 +12,7 @@ from backend import database, sqlite_storage
 from backend.comments import MIN_REVIEW_SECONDS, comment_error, resume_lines, review_sections, review_seconds
 from backend.models import FIELDS
 from backend.permissions import require_owner, require_peer_feedback_owner, require_viewer
-from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, resumes_allowed, submission_error, submitted_content
+from backend.resumes import MAX_PAGE, PAGE_SIZE, redact, submission_error, submitted_content
 
 
 def json_fields(*names):
@@ -153,10 +153,10 @@ def create_app(config=None):
         """List résumés with filtering and paging, or create one when the user can post."""
         if request.method == "POST":
             content, field, feedback, content_format, privacy = resume_fields()
-            if resumes_allowed(g.user["id"]) == 0:
-                abort(403)
             created = database.create_resume(g.user["id"], content, field, feedback,
                                              content_format=content_format, **privacy)
+            if created is None:
+                abort(403)
             return jsonify(created), 201, {"Location": url_for("resume", resume_id=created["id"])}
         try:
             limit = int(request.args.get("limit", PAGE_SIZE))
@@ -177,7 +177,7 @@ def create_app(config=None):
     def resume(resume_id):
         """Read a visible résumé or allow its owner to update or delete it."""
         record = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(record)
         require_owner(record["user_id"])
         if request.method == "DELETE":
@@ -205,7 +205,7 @@ def create_app(config=None):
     def comments(resume_id):
         """List the discussion or post feedback after checking its target and review rules."""
         resume = existing_resume(resume_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
         data = request.get_json()
         if not isinstance(data, dict):
@@ -252,7 +252,7 @@ def create_app(config=None):
     def comment(comment_id):
         """Read an accessible comment or let its author update or delete it."""
         record = existing_comment(comment_id)
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             if record["author_id"] != g.user["id"]:
                 existing_resume(record["resume_id"])
             return jsonify(record)

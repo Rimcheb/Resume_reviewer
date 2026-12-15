@@ -1,6 +1,7 @@
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from backend.app import create_app
@@ -8,6 +9,7 @@ from backend import database, sqlite_storage
 
 
 class ReviewerFieldTests(unittest.TestCase):
+    @patch("backend.review_credits.FREE_POSTS", 10)
     def setUp(self):
         """Seed résumé fields and a reviewer's preferences to exercise browse ordering."""
         self.temp = tempfile.TemporaryDirectory()

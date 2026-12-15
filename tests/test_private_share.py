@@ -34,6 +34,16 @@ class PrivateShareTests(unittest.TestCase):
         with self.app.app_context():
             return database.get_resume_by_id(self.resume)['share_token']
 
+    def test_head_share_link_redirects_without_changing_the_session(self):
+        """Check that HEAD redirects without granting access to the private résumé."""
+        client = self.as_owner()
+        response = client.head('/r/tok-1')
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, f'/resumes/{self.resume}')
+        self.assertEqual(response.data, b'')
+        with client.session_transaction() as session:
+            self.assertNotIn('share_tokens', session)
+
     def in_browse(self):
         """Return whether the private-résumé fixture appears in the browse results."""
         with self.app.app_context():
@@ -140,6 +150,7 @@ class PrivateShareTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(database.get_comment_by_id(comment_id))
 
+    @patch("backend.review_credits.FREE_POSTS", 2)
     def test_notices_name_the_real_audience(self):
         """Check that privacy notices describe who can see the résumé and discussion."""
         client = self.as_owner()

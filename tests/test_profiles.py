@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 from backend import database
@@ -53,6 +54,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn('No review fields shared yet.', page)
         self.assertEqual(self.client.post('/account/bio', data={'expertise_bio': 'No token'}).status_code, 400)
 
+    @patch("backend.review_credits.FREE_POSTS", 2)
     def test_preferences_prioritize_known_aliases_without_hiding_other_fields(self):
         """Rank preferred roles and their aliases first while keeping other results visible."""
         self.post('/account/fields', {'review_fields': ['Software engineering']})
