@@ -7,15 +7,13 @@ from pathlib import Path
 from backend import database
 from backend.review_rules import review_content
 from backend.sqlite_upgrade import upgrade_db
-from test_identity import IdentityTests as Fixture
+from helpers import DiscussionFixture
 
 
-class ReplyTests(unittest.TestCase):
-    login = Fixture.login
-    setup_fixture = Fixture.setUp
+class ReplyTests(DiscussionFixture, unittest.TestCase):
 
     def setUp(self):
-        self.setup_fixture()
+        super().setUp()
         with self.app.app_context():
             self.revision = database.get_current_revision(self.resume['id'])['id']
             self.parent = database.create_comment(self.resume['id'], self.peer['id'], 'Original advice', revision_id=self.revision)
@@ -170,6 +168,3 @@ class ReplyTests(unittest.TestCase):
             references = [(r[3], r[2], r[4]) for r in conn.execute('PRAGMA foreign_key_list(comments)')]
             self.assertIn(('parent_id', 'comments', 'id'), references)
             self.assertIn(('revision_id', 'resume_revisions', 'id'), references)
-
-
-del Fixture
