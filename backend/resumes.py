@@ -162,7 +162,11 @@ def detail(resume_id):
     comments = database.list_comments(resume_id)
     elapsed = None
     if g.user["id"] != resume["user_id"]:
-        elapsed = int(time.time()) - review_started(resume_id)
+        if request.method == "HEAD":
+            started = database.get_review_start(resume_id, g.user["id"])
+        else:
+            started = review_started(resume_id)
+        elapsed = 0 if started is None else int(time.time()) - started
     # Peer reviews still in template shape, for the side-by-side comparison.
     reviews = []
     for comment in comments:
@@ -179,7 +183,8 @@ def detail(resume_id):
         deep_review=DEEP_REVIEW_SECONDS, **timer_context(elapsed), **list_return_context(),
     )
     if just_submitted:
-        session.pop("submitted_resume_id")
+        if request.method == "GET":
+            session.pop("submitted_resume_id")
         response = make_response(page)
         response.cache_control.no_store = True
         return response
@@ -245,7 +250,8 @@ def shared(token):
     resume = database.get_resume_by_token(token) if len(token) <= 64 else None
     if resume is None:
         abort(404)
-    grant_shared_view(token)
+    if request.method == "GET":
+        grant_shared_view(token)
     return redirect(url_for("resumes.detail", resume_id=resume["id"]))
 
 
