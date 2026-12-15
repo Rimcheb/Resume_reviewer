@@ -237,6 +237,7 @@ def create_app(config=None):
             revision_id=revision_id, parent_id=parent_id, review_started_at=started,
         )
         if comment is None:
+            existing_resume(resume_id)  # A concurrent deletion takes precedence over a timer conflict.
             abort(409)
         return jsonify(comment), 201, {"Location": url_for("comment", comment_id=comment["id"])}
 
