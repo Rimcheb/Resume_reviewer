@@ -14,7 +14,7 @@
         <input type="hidden" name="action" value="save_profile">
         <header class="form-actions">
             <h2>Reviewer profile</h2>
-            <a href="{{ url_for('ratings.reviewer', user_id=g.user.id) }}">View reviewer profile <span aria-hidden="true">&nearr;</span></a>
+            <a href="{{ url_for('ratings.reviewer', user_id=g.user.id) }}">View reviewer profile</a>
         </header>
         {% if error %}<p role="alert">{{ error }}</p>{% endif %}
         <label for="display_name">Display name</label>
