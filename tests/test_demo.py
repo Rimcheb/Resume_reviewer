@@ -8,8 +8,8 @@ from unittest.mock import patch
 from sqlalchemy import func, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from app_fixtures import create_test_app
 from backend import database, demo, sqlite_storage
-from backend.app import create_app
 from backend.models import Comment, CommentRating, Resume, ResumeRevision, ReviewCredit, User
 
 
@@ -18,7 +18,7 @@ class DemoTests(unittest.TestCase):
         """Initialize an empty SQLite database and a runner for the demo CLI."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.app = create_app({
+        self.app = create_test_app({
             "TESTING": True, "SECRET_KEY": "fixture", "DATABASE_URL": None,
             "FEEDBACK_API_URL": None, "DATABASE": str(Path(folder.name) / "demo.sqlite"),
         })

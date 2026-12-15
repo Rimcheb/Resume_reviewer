@@ -15,7 +15,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 from werkzeug.serving import make_server
 
-from backend.app import create_app
+from app_fixtures import create_test_app
 from backend.feedback_api import create_app as create_feedback_app
 from backend.models import ReviewStart
 
@@ -43,7 +43,7 @@ class FeedbackWorkflowTests(unittest.TestCase):
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
 
-        self.web = create_app({
+        self.web = create_test_app({
             **settings, "TESTING": True, "SECRET_KEY": "workflow-session-key",
             "FEEDBACK_API_URL": f"http://127.0.0.1:{server.server_port}", "FEEDBACK_API_KEY": api_key,
             "SESSION_COOKIE_SECURE": False,

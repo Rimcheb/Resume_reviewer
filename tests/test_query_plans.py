@@ -7,8 +7,8 @@ from pathlib import Path
 
 from sqlalchemy import event
 
+from app_fixtures import create_test_app
 from backend import sqlite_storage as storage
-from backend.app import create_app
 from backend.models import Comment, CommentRating, Resume, User
 
 
@@ -67,7 +67,7 @@ def read_examples(engine, show_plans):
 def compare_reads(show_plans=False):
     """Only change indexes inside this temporary database. Keep unique constraints."""
     with tempfile.TemporaryDirectory() as folder:
-        app = create_app({
+        app = create_test_app({
             "TESTING": True, "SECRET_KEY": "fixture", "DATABASE_URL": None,
             "FEEDBACK_API_URL": None, "DATABASE": str(Path(folder) / "plans.sqlite"),
         })
