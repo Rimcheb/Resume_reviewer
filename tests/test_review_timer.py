@@ -45,6 +45,27 @@ class ReviewTimerTests(unittest.TestCase):
         with self.app.app_context():
             return database.list_comments(self.resume)
 
+    def test_deleted_resume_does_not_prompt_the_owner_to_restart_a_review(self):
+        """Return 404 if a résumé is deleted while its owner is posting a follow-up."""
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.owner
+        with self.app.app_context():
+            revision_id = database.get_current_revision(self.resume)['id']
+
+        create_comment = database.create_comment
+
+        def delete_before_save(resume_id, *args, **kwargs):
+            """Delete the résumé and then attempt the original follow-up write."""
+            self.assertTrue(database.delete_resume(resume_id))
+            return create_comment(resume_id, *args, **kwargs)
+
+        with mock.patch.object(database, 'create_comment', side_effect=delete_before_save):
+            response = self.client.post(f'/resumes/{self.resume}/comments',
+                                        data={'comment': 'Thanks!', 'revision_id': revision_id})
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn('Your review may already be posted.', response.text)
+        self.assertEqual(self.comments(), [])
+
     def test_early_post_keeps_draft_for_retry_without_javascript(self):
         """Keep an early review draft available for resubmission without JavaScript."""
         self.open_minutes_ago(4)

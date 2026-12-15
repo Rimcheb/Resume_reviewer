@@ -96,15 +96,23 @@ class FeedbackClientTests(unittest.TestCase):
         for status, body, stale in cases:
             with self.subTest(status=status, body=body):
                 reply = self.comment_error(status, body)
-                # A generic rejection refreshes the current line before rendering the draft.
-                replies = (resume, reply) if stale else (resume, reply, resume)
                 with patch('backend.database.get_review_start', return_value=100):
-                    response = self.post_comment(web, draft, *replies)
+                    response = self.post_comment(web, draft, resume, reply, resume)
                 self.assertEqual(response.status_code, 400)
                 self.assertIn(draft['clarity'], response.text)
                 self.assertEqual('Your review may already be posted.' in response.text, stale)
                 self.assertEqual('target="_blank" rel="noopener">Open the resume in a new tab' in response.text, stale)
                 self.assertEqual('id="review-timer"' in response.text, not stale)
+
+    def test_timer_conflict_checks_that_the_resume_still_exists(self):
+        """Show a 404 page when checking the résumé after a timer conflict finds it gone."""
+        web, resume = self.comment_form(peer=True)
+        draft = {'line': '1', 'clarity': 'My review draft', 'formatting': 'Use shorter headings.',
+                 'role_fit': 'Mention the intended role.', 'top_changes': 'Lead with your result.'}
+        with patch('backend.database.get_review_start', return_value=100):
+            response = self.post_comment(web, draft, resume, self.comment_error(409), self.comment_error(404))
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn('Your review may already be posted.', response.text)
 
     def test_service_identity_comes_from_session_not_supplied_author(self):
         """Confirm the outbound request uses session identity instead of the given author ID."""
