@@ -9,6 +9,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from flask import g
+
 from app_fixtures import create_test_app
 from backend import database
 from backend.comments import resume_version

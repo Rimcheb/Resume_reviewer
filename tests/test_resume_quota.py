@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
-from backend import database, resumes
 from app_fixtures import create_test_app
+from backend import database, resumes
 from backend.feedback_api import create_app as create_feedback_app
 
 
