@@ -11,6 +11,7 @@ RESET_SECONDS = 15 * 60
 
 
 def valid_password(value):
+    """Accept a password of 8 to 128 characters containing at least one non-whitespace character."""
     return 8 <= len(value) <= 128 and bool(value.strip())
 
 

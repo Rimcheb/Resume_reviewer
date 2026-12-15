@@ -15,6 +15,7 @@ from backend.app import create_app
 
 class PasswordTests(unittest.TestCase):
     def setUp(self):
+        """Create two synthetic accounts in a disposable app and prepare password form values."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.app = create_app({
@@ -35,19 +36,23 @@ class PasswordTests(unittest.TestCase):
         self.fields = {"email": self.email, "new_password": self.new, "confirmation": self.new}
 
     def post(self, client, path, **data):
+        """Read the form’s CSRF token before submitting the password or login fields."""
         page = client.get(path)
         token = re.search(r'name="csrf_token" value="([^"]+)"', page.text)[1]
         return client.post(path, data={**data, "csrf_token": token})
 
     def login(self, client, password):
+        """Sign in to the given client as the fixture account."""
         return self.post(client, "/login", email=self.email, password=password)
 
     def issue_code(self):
+        """Confirm account verification at the CLI and return the resulting recovery code."""
         result = self.app.test_cli_runner().invoke(args=["issue-reset"], input=f"y\n{self.email}\n")
         self.assertEqual(result.exit_code, 0)
         return result.output.strip().splitlines()[-1]
 
     def test_change_checks_password_csrf_owner_and_previous_sessions(self):
+        """Validate the change form, update only the signed-in account, and expire its previous sessions."""
         other = self.app.test_client()
         for client in (self.client, other):
             self.assertEqual(self.login(client, self.current).status_code, 303)
@@ -70,11 +75,13 @@ class PasswordTests(unittest.TestCase):
             self.assertEqual(database.get_user_by_id(self.peer["id"])["password_hash"], self.peer["password_hash"])
 
     def test_reset_page_shows_the_configured_recovery_contact(self):
+        """Show the configured contact on the password recovery page."""
         self.assertIn('no public recovery contact', self.client.get(self.reset).text)
         with patch.dict(self.app.config, RECOVERY_CONTACT_EMAIL='help@example.com'):
             self.assertIn('href="mailto:help@example.com"', self.client.get(self.reset).text)
 
     def test_verified_operator_code_works_once_and_revokes_existing_session(self):
+        """Accept the operator’s code once and revoke the account’s previous browser session."""
         self.assertIn("Forgot password?", self.client.get("/login").text)
         signed_in = self.app.test_client()
         self.assertEqual(self.login(signed_in, self.current).status_code, 303)
@@ -92,6 +99,7 @@ class PasswordTests(unittest.TestCase):
             self.assertTrue(check_password_hash(current["password_hash"], self.new))
 
     def test_expired_codes_fail_and_the_public_error_is_generic(self):
+        """Reject expired codes and keep public recovery errors the same across addresses."""
         code = self.issue_code()
         with self.app.app_context():
             with patch("time.time", return_value=time.time() + passwords.RESET_SECONDS + 2):
@@ -105,6 +113,7 @@ class PasswordTests(unittest.TestCase):
         self.assertEqual(self.login(self.client, self.current).status_code, 303)
 
     def test_operator_must_confirm_verification(self):
+        """Require the operator to confirm account verification before issuing a recovery code."""
         result = self.app.test_cli_runner().invoke(args=["issue-reset"], input="n\n")
         self.assertNotEqual(result.exit_code, 0)
         self.assertNotIn("single-use code", result.output)

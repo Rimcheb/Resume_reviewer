@@ -16,6 +16,7 @@ COMMIT = "a" * 40
 
 class DeploymentVersionTests(unittest.TestCase):
     def test_version_works_with_a_session_and_no_database(self):
+        """Confirm the version endpoint responds with a session and no available database."""
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "missing.sqlite"
             app = create_test_app({"TESTING": True, "SECRET_KEY": "test-only",
@@ -36,6 +37,7 @@ class DeploymentVersionTests(unittest.TestCase):
                     self.assertEqual(client.get("/version").json, {"commit": "unknown"})
 
     def test_deployment_check_rejects_an_old_or_unknown_version(self):
+        """Check that deployment verification rejects stale or unknown commit versions."""
         # These responses replace HTTP calls; no public site or real database is used.
         for deployed in (COMMIT, "b" * 40, "unknown", None):
             with self.subTest(deployed=deployed):

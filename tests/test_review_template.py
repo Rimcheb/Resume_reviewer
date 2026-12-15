@@ -12,6 +12,7 @@ ANSWERS = {'clarity': 'Fix typos', 'formatting': 'One page', 'role_fit': 'Add SQ
 
 class ReviewTemplateTests(unittest.TestCase):
     def setUp(self):
+        """Seed the owner, reviewer, and résumé for exercising the review template."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
@@ -26,17 +27,21 @@ class ReviewTemplateTests(unittest.TestCase):
         self.client = self.app.test_client()
 
     def login(self, user_id):
+        """Sign in the selected user by setting the test session's user ID."""
         with self.client.session_transaction() as session:
             session['user_id'] = user_id
 
     def comment(self, comment_id):
+        """Read the stored text of a comment by its ID."""
         with self.app.app_context():
             return database.get_comment_by_id(comment_id)['content']
 
     def post_review(self, answers):
+        """Submit section answers against the first line of the fixture résumé."""
         return self.client.post(f'/resumes/{self.resume}/comments', data={**answers, 'line': '1'})  # reviews name a line (#101)
 
     def test_edit_keeps_the_four_sections(self):
+        """Save an edited peer review with all four labeled sections intact."""
         self.login(self.peer)
         self.assertEqual(self.post_review(ANSWERS).status_code, 303)
         with self.app.app_context():
@@ -52,6 +57,7 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertEqual(review_sections(self.comment(comment_id))['clarity'], 'Fix typos\nin line 2')
 
     def test_owner_follow_up_stays_free_text(self):
+        """Keep the owner's follow-up as plain text when editing it."""
         self.login(self.owner)
         self.client.post(f'/resumes/{self.resume}/comments', data={'comment': 'Thanks!'})
         with self.app.app_context():
@@ -59,6 +65,7 @@ class ReviewTemplateTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'/comments/{comment_id}/edit', data={'comment': 'Thanks again'}).status_code, 303)
 
     def test_parser_reads_back_exactly_what_was_entered(self):
+        """Round-trip section answers while keeping heading-like prose in the right answer."""
         self.login(self.peer)
         quoted = {**ANSWERS, 'clarity': 'Fix this\n\nFormatting:\nnot a heading'}
         self.assertEqual(self.post_review(quoted).status_code, 400)  # ambiguous line refused, draft kept

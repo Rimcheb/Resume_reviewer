@@ -11,6 +11,7 @@ class RatingButtonStateTests(unittest.TestCase):
     """The owner can see which rating they chose, and list titles hide database IDs."""
 
     def setUp(self):
+        """Seed a résumé owner and peer feedback for testing the rating controls."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'WTF_CSRF_ENABLED': False,
@@ -29,6 +30,7 @@ class RatingButtonStateTests(unittest.TestCase):
             database.save_rating(self.unhelpful, self.owner, 0)
 
     def get(self, url):
+        """Load a page as the owner and return the rendered HTML."""
         client = self.app.test_client()
         with client.session_transaction() as session:
             session['user_id'] = self.owner
@@ -43,11 +45,13 @@ class RatingButtonStateTests(unittest.TestCase):
         return page[start:following if following != -1 else len(page)]
 
     def pressed(self, html, name, value):
+        """Find a rating button and return its pressed state and visible text."""
         button = re.search(rf'<button[^>]*name="{name}" value="{value}"[^>]*>(.*?)</button>', html)
         self.assertIsNotNone(button, f'{name}={value} button missing')
         return 'aria-pressed="true"' in button.group(0), button.group(1).strip()
 
     def test_chosen_rating_is_marked_and_announced(self):
+        """Check that the chosen rating is visible and has the correct pressed state."""
         page = self.get(f'/resumes/{self.resume}')
         rated = self.comment_html(page, self.rated)
         self.assertEqual(self.pressed(rated, 'helpful', 1), (True, '<span aria-hidden="true">✓</span> Helpful'))
@@ -60,12 +64,14 @@ class RatingButtonStateTests(unittest.TestCase):
         self.assertEqual(self.pressed(unhelpful, 'helpful', 0), (True, '<span aria-hidden="true">✓</span> Not helpful'))
 
     def test_unrated_comment_has_no_chosen_option(self):
+        """Leave all rating options unpressed when there is no rating."""
         unrated = self.comment_html(self.get(f'/resumes/{self.resume}'), self.unrated)
         self.assertEqual(self.pressed(unrated, 'helpful', 1), (False, 'Helpful'))
         self.assertEqual(self.pressed(unrated, 'helpful', 0), (False, 'Not helpful'))
         self.assertNotIn('name="specific"', unrated)  # specificity is asked only after rating
 
     def test_feedback_destinations_and_dates_have_semantic_markup(self):
+        """Verify review links and dates use accessible HTML elements."""
         page = self.get(f'/resumes/{self.resume}')
         self.assertIn(f'id="comment-{self.rated}" tabindex="-1"', page)
         self.assertIn('id="line-1" tabindex="-1"', page)
@@ -74,6 +80,7 @@ class RatingButtonStateTests(unittest.TestCase):
         self.assertRegex(self.get('/my-resumes'), utc_time)
 
     def test_owner_updates_feedback_and_removes_only_the_rating(self):
+        """Change the rating and remove it while preserving the peer's review."""
         path = f'/resumes/{self.resume}'
         actions = f'/comments/{self.rated}'
         owner = self.app.test_client()
@@ -116,6 +123,7 @@ class RatingButtonStateTests(unittest.TestCase):
         self.assertIn('The owner says this advice pushes them to exaggerate.', review)
 
     def test_head_keeps_both_feedback_notices_for_the_next_get(self):
+        """Keep rating and applied notices until the next GET displays them."""
         owner = self.app.test_client()
         with owner.session_transaction() as session:
             session['user_id'] = self.owner
@@ -142,6 +150,7 @@ class RatingButtonStateTests(unittest.TestCase):
             self.assertNotIn(notice, next_view.text)
 
     def test_list_titles_hide_database_ids(self):
+        """Keep internal résumé IDs out of the text of list titles."""
         page = self.get('/my-resumes')
         self.assertIn('>Research</a>', page)
         self.assertNotIn(f'Research #{self.resume}', page)

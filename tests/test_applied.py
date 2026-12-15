@@ -7,6 +7,7 @@ from backend import database
 
 class AppliedTests(unittest.TestCase):
     def test_applied_mark_and_exaggeration_flag_together(self):
+        """Check that a comment can be marked as applied and flagged as exaggerated."""
         with tempfile.TemporaryDirectory() as folder:
             app = create_test_app({'TESTING': True, 'SECRET_KEY': 'test', 'DATABASE': str(Path(folder) / 'db.sqlite')})
             try:

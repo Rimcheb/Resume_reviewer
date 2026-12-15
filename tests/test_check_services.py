@@ -18,21 +18,25 @@ READY = ['{"status": "ok"}', '{"status": "ready"}']
 
 
 def response(path, body):
+    """Wrap a body and loopback path in a successful fake HTTP response."""
     return addinfourl(io.BytesIO(body.encode()), {}, 'http://127.0.0.1:5001' + path, 200)
 
 
 class ServiceStateTests(unittest.TestCase):
     def setUp(self):
+        """Reserve a temporary directory and leave the state path unused for the first run."""
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.state = Path(directory.name) / 'state.json'
 
     def run_check(self, mode):
+        """Invoke the smoke script with the given mode and the test state path."""
         argv = ['check_services.py', mode, '--state', str(self.state)]
         with patch.object(sys, 'argv', argv):
             check_services.main()
 
     def test_failed_preflight_leaves_path_available_and_later_failure_keeps_state(self):
+        """Confirm readiness failures leave the path free and later failures retain progress."""
         url = 'http://127.0.0.1:5001/ready'
         unavailable = HTTPError(url, 503, responses[503], {}, io.BytesIO())
         with patch.object(check_services, 'build_opener') as opener:
@@ -49,6 +53,7 @@ class ServiceStateTests(unittest.TestCase):
         self.assertEqual(set(state), {'tag', 'password'})
 
     def test_create_keeps_an_existing_file(self):
+        """Confirm a second create attempt preserves the existing file and skips registration."""
         old_content = b'previous run state'
         self.state.write_bytes(old_content)
         with patch.object(check_services.Browser, 'get', side_effect=READY):
@@ -59,6 +64,7 @@ class ServiceStateTests(unittest.TestCase):
         post.assert_not_called()
 
     def test_verify_rejects_bad_state_before_requesting_services(self):
+        """Reject missing or malformed state before any HTTP request."""
         with patch.object(check_services.Browser, 'get') as get:
             with self.assertRaisesRegex(SystemExit, 'state file is missing'):
                 self.run_check('verify')
@@ -71,6 +77,7 @@ class ServiceStateTests(unittest.TestCase):
         get.assert_not_called()
 
     def test_registration_post_reports_500_without_secrets(self):
+        """Report the failed registration POST using its step, path, and status."""
         failure = HTTPError(
             'http://127.0.0.1:5001/register?token=redirect-secret',
             500, 'failure-secret', {}, io.BytesIO(b'body-secret'),
@@ -93,6 +100,7 @@ class ServiceStateTests(unittest.TestCase):
         self.assertIn(b'csrf_token=form-secret', post.data)
 
     def test_get_reports_500_without_the_query_or_response(self):
+        """Report the failed GET using its path and status without the query or response body."""
         failure = HTTPError(
             'http://127.0.0.1:5001/resumes?token=query-secret',
             500, 'failure-secret', {}, io.BytesIO(b'body-secret'),

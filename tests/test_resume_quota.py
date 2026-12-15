@@ -16,6 +16,7 @@ from backend.feedback_api import create_app as create_feedback_app
 
 class ResumeQuotaTests(unittest.TestCase):
     def setUp(self):
+        """Create an isolated database and an account with its initial posting allowance."""
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.config = {
@@ -35,15 +36,18 @@ class ResumeQuotaTests(unittest.TestCase):
             self.user_id = database.create_user("reviewer@example.com", "unused")["id"]
 
     def test_two_submissions_can_spend_one_allowance_only_once(self):
+        """Save one concurrent draft and preserve the other in its rejected form."""
         checked_allowance = Barrier(2, timeout=15)
         original_allowance = resumes.resumes_allowed
 
         def wait_after_read(user_id):
+            """Hold both requests after they read the same available allowance."""
             allowed = original_allowance(user_id)
             checked_allowance.wait()
             return allowed
 
         def submit(content):
+            """Post in a separate session and check that a denied draft stays in the form."""
             client = self.app.test_client()
             with client.session_transaction() as session:
                 session["user_id"] = self.user_id
@@ -76,6 +80,7 @@ class ResumeQuotaTests(unittest.TestCase):
             self.assertEqual(revision["content"], saved[0]["content"])
 
     def test_failed_insert_does_not_spend_allowance(self):
+        """Check that a failed insert leaves the post count and résumé list untouched."""
         with self.app.app_context():
             with self.assertRaises(IntegrityError):
                 database.create_resume(self.user_id, " ", "Research", "")
@@ -83,6 +88,7 @@ class ResumeQuotaTests(unittest.TestCase):
             self.assertEqual(database.list_resumes(user_id=self.user_id), [])
 
     def test_feedback_api_rejects_a_second_post(self):
+        """Return 403 without a resource URL once the member has spent their allowance."""
         api = create_feedback_app({**self.config, "FEEDBACK_API_KEY": "quota-test-key"})
         self.addCleanup(api.extensions["database_engine"].dispose)
         with api.test_client() as client:
@@ -94,6 +100,7 @@ class ResumeQuotaTests(unittest.TestCase):
             self.assertNotIn("Location", denied.headers)
 
     def test_storage_always_enforces_the_shared_allowance(self):
+        """Apply the configured allowance even when callers bypass the HTTP routes."""
         with self.app.app_context(), patch("backend.review_credits.FREE_POSTS", 2):
             for text in ("First", "Second"):
                 self.assertIsNotNone(database.create_resume(self.user_id, text, "Research", ""))

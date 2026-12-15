@@ -17,6 +17,7 @@ from backend.app import create_app
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_URL"), "Set TEST_POSTGRES_URL for Postgres checks")
 class PostgresReviewCreditTests(unittest.TestCase):
     def setUp(self):
+        """Seed two reviews sharing one credit in a fresh PostgreSQL schema."""
         url = make_url(os.environ["TEST_POSTGRES_URL"])
         self.admin = create_engine(url, hide_parameters=True)
         self.addCleanup(self.admin.dispose)
@@ -47,13 +48,16 @@ class PostgresReviewCreditTests(unittest.TestCase):
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
 
     def drop_schema(self):
+        """Remove the isolated test schema and its data."""
         with self.admin.begin() as connection:
             connection.execute(DropSchema(self.schema, cascade=True))
 
     def test_two_withdrawals_remove_the_last_review_credit(self):
+        """Remove the shared credit when both reviews are withdrawn concurrently."""
         cleanup_checked = Barrier(2, timeout=6)
 
         def pause_after_credit_cleanup(connection, cursor, statement, parameters, context, executemany):
+            """Wait at credit cleanup so an unserialized second withdrawal can overlap."""
             if statement.startswith("DELETE FROM review_credits") and "EXISTS" in statement:
                 try:
                     cleanup_checked.wait()
@@ -62,6 +66,7 @@ class PostgresReviewCreditTests(unittest.TestCase):
                     return
 
         def withdraw(comment_id):
+            """Withdraw a review in this worker's own app context."""
             with self.app.app_context():
                 return database.delete_comment(comment_id)
 
@@ -77,26 +82,31 @@ class PostgresReviewCreditTests(unittest.TestCase):
             self.assertEqual(database.review_balance(self.reviewer)["given"], 0)
 
     def test_owner_removing_resume_keeps_earned_credit(self):
+        """Keep the reviewer's earned credit when the résumé owner deletes the résumé."""
         with self.app.app_context():
             self.assertTrue(database.delete_resume(self.resume))
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
 
     def test_timer_start_waits_until_resume_deletion_finishes(self):
+        """Check that timer creation waits for résumé deletion and leaves no timer behind."""
         timers_cleared = Event()
         start_attempted = Event()
         finish_deletion = Event()
 
         def pause_after_timer_cleanup(connection, cursor, statement, parameters, context, executemany):
+            """Pause deletion after it clears timers and before it commits."""
             if statement.startswith("DELETE FROM review_starts"):
                 timers_cleared.set()
                 if not finish_deletion.wait(20):
                     raise TimeoutError("The test did not let résumé deletion finish.")
 
         def delete_resume():
+            """Delete the fixture résumé in the deletion worker's app context."""
             with self.app.app_context():
                 return database.delete_resume(self.resume)
 
         def start_review():
+            """Signal the timer attempt and start a review in a separate app context."""
             with self.app.app_context():
                 start_attempted.set()
                 return database.start_review(self.resume, self.reviewer, 123456)
@@ -124,25 +134,30 @@ class PostgresReviewCreditTests(unittest.TestCase):
             self.assertEqual(database.review_balance(self.reviewer)["given"], 1)
 
     def test_owner_follow_up_waiting_on_a_deleted_resume_returns_none(self):
+        """Return None and leave no comment when a pending follow-up loses to deletion."""
         deletion_written = Event()
         follow_up_lock = Event()
         finish_deletion = Event()
 
         def pause_after_delete(connection, cursor, statement, parameters, context, executemany):
+            """Hold the deletion transaction open after it removes the résumé row."""
             if statement.startswith("DELETE FROM resumes "):
                 deletion_written.set()
                 if not finish_deletion.wait(20):
                     raise TimeoutError("The test did not let the resume deletion commit.")
 
         def observe_follow_up_lock(connection, cursor, statement, parameters, context, executemany):
+            """Signal when the follow-up attempts to lock the résumé row."""
             if deletion_written.is_set() and "FROM resumes" in statement and "FOR NO KEY UPDATE" in statement:
                 follow_up_lock.set()
 
         def delete_resume():
+            """Delete the fixture résumé in the deletion worker's app context."""
             with self.app.app_context():
                 return database.delete_resume(self.resume)
 
         def post_follow_up():
+            """Attempt the owner follow-up and check that its transaction ends."""
             with self.app.app_context():
                 resume = database.get_resume_by_id(self.resume)
                 self.assertIsNotNone(resume)

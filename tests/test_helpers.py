@@ -8,6 +8,7 @@ from helpers import DiscussionFixture
 
 class FixtureTests(DiscussionFixture, unittest.TestCase):
     def test_owner_and_peer_are_distinct_and_only_the_owner_rates(self):
+        """Keep owner and peer sessions separate and record the fixture rating under the owner."""
         for client, user in [(self.client, self.owner), (self.peer_client, self.peer)]:
             with client.session_transaction() as session:
                 self.assertEqual(session["user_id"], user["id"])

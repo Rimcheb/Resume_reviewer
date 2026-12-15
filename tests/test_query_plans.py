@@ -40,6 +40,7 @@ def add_examples(connection):
 def read_examples(engine, show_plans):
     """Capture generated SELECTs and reuse their bound parameters for EXPLAIN."""
     def explain(connection, cursor, statement, parameters, context, many):
+        """Print SQLite's plan for each SELECT using its original bound parameters."""
         if statement.startswith("SELECT"):
             print(statement, parameters)
             cursor.execute("EXPLAIN QUERY PLAN " + statement, parameters)
@@ -97,6 +98,7 @@ def compare_reads(show_plans=False):
 
 class QueryPlanTests(unittest.TestCase):
     def test_indexes_preserve_order_visibility_and_scores(self):
+        """Compare ordered feed pages, visibility, and feedback scores before and after indexing."""
         before, after = compare_reads()
         self.assertEqual(before, after)
         for name, ids in {"first": [100, 98, 97], "second": [96, 95, 94],

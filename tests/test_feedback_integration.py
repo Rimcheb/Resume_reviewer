@@ -15,6 +15,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
     post = fixtures.UploadTests.post
 
     def test_imported_replacement_stays_plain_and_snapshots_only_on_save(self):
+        """Keep an imported replacement plain and create a revision only when it is saved."""
         self.app.config['RICH_TEXT_ENABLED'] = True
         with self.app.app_context():
             record = database.create_resume(self.owner['id'], '<p><strong>Original</strong></p>', 'Software engineering', '', content_format='html')
@@ -37,6 +38,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
             self.assertEqual(database.get_revision(record['id'], original_revision['id'])['content_format'], 'html')
 
     def test_import_failure_preserves_rich_text_draft_format(self):
+        """Retain the editable formatted draft when file import fails."""
         result = self.post(data={'content_format': 'html', 'resume': '<p>Keep draft</p>'}, filename='bad.pdf', payload=b'bad')
         self.assertEqual(result.status_code, 400)
         page = result.get_data(as_text=True)
@@ -44,6 +46,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
         self.assertIn('&lt;p&gt;Keep draft&lt;/p&gt;', page)
 
     def test_import_failure_uses_plain_for_an_unknown_draft_format(self):
+        """Use plain text when a failed import receives an unrecognized draft format."""
         result = self.post(data={'content_format': 'unknown', 'resume': 'Keep my draft'},
                            filename='bad.pdf', payload=b'bad')
         self.assertEqual(result.status_code, 400)
@@ -55,6 +58,7 @@ class FeedbackIntegrationTests(unittest.TestCase):
 
 class SchemaTwoTests(unittest.TestCase):
     def test_complete_v2_upgrade_preserves_accounts_ratings_and_unknown_history(self):
+        """Upgrade version-two data while retaining accounts and ratings and leaving unknown review history unset."""
         backup = upgrade_sample(self)
         with closing(sqlite3.connect(backup)) as original:
             self.assertEqual(original.execute("PRAGMA user_version").fetchone()[0], 2)

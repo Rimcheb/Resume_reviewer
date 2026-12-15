@@ -55,6 +55,7 @@ def resume_fields():
 
 
 def existing_resume(resume_id):
+    """Load a résumé and enforce the caller's access before returning it."""
     resume = database.get_resume_by_id(resume_id)
     if resume is None:
         abort(404)
@@ -63,6 +64,7 @@ def existing_resume(resume_id):
 
 
 def existing_comment(comment_id):
+    """Return a live comment or raise HTTP 404 for a missing or deleted one."""
     comment = database.get_comment_by_id(comment_id)
     if comment is None or comment["is_deleted"]:
         abort(404)
@@ -77,6 +79,7 @@ def rating_owner(comment_id):
 
 
 def binary_field(name):
+    """Read an exact JSON payload containing one integer flag, either 0 or 1."""
     data = request.get_json()
     if not isinstance(data, dict) or set(data) != {name}:
         abort(400)
@@ -100,6 +103,7 @@ def create_app(config=None):
 
     @app.after_request
     def request_summary(response):
+        """Log the API method, path, and response status without request contents."""
         # Never log authentication headers, request bodies or user records.
         if request.path.startswith("/api/"):
             route = request.url_rule.rule if request.url_rule else "<unmatched>"
@@ -108,6 +112,7 @@ def create_app(config=None):
 
     @app.before_request
     def authenticate_web_service():
+        """Check the service key and load user and share context for API requests."""
         readiness_probe = request.endpoint == "ready"
         # Container health checks need no credentials. The web probe sends its key.
         if request.endpoint == "health" or (readiness_probe and "Authorization" not in request.headers):
@@ -128,6 +133,7 @@ def create_app(config=None):
 
     @app.errorhandler(HTTPException)
     def http_error(error):
+        """Return a JSON error while keeping the HTTP status and response headers."""
         response = error.get_response()
         response.set_data(app.json.dumps({"error": error.name}))
         response.mimetype = "application/json"
@@ -137,19 +143,23 @@ def create_app(config=None):
 
     @app.errorhandler(SQLAlchemyError)
     def storage_error(error):
+        """Report unavailable storage as HTTP 503 with a generic JSON error."""
         return {"error": "Storage unavailable"}, 503
 
     @app.get("/health")
     def health():
+        """Report that the feedback process can serve requests."""
         return {"status": "ok", "service": "feedback"}
 
     @app.get("/ready")
     def ready():
+        """Return HTTP 503 until the feedback database is ready."""
         ready = database.is_ready()
         return {"status": "ready" if ready else "unavailable"}, 200 if ready else 503
 
     @app.route("/api/resumes", methods=["GET", "POST"])
     def resumes():
+        """List résumés with filtering and paging, or create one when the user can post."""
         if request.method == "POST":
             content, field, feedback, content_format, privacy = resume_fields()
             created = database.create_resume(g.user["id"], content, field, feedback,
@@ -174,6 +184,7 @@ def create_app(config=None):
 
     @app.route("/api/resumes/<int:resume_id>", methods=["GET", "PATCH", "DELETE"])
     def resume(resume_id):
+        """Read a visible résumé or allow its owner to update or delete it."""
         record = existing_resume(resume_id)
         if request.method in ("GET", "HEAD"):
             return jsonify(record)
@@ -185,12 +196,14 @@ def create_app(config=None):
 
     @app.post("/api/resumes/<int:resume_id>/share-link")
     def replace_share_link(resume_id):
+        """Rotate the share link for a résumé owned by the requesting user."""
         record = existing_resume(resume_id)
         require_owner(record["user_id"])
         return {"changed": database.replace_share_link(resume_id, g.user["id"])}
 
     @app.post("/api/shared-resume")
     def shared_resume():
+        """Find a résumé by the private token supplied in the JSON request."""
         token, = json_fields("token")
         record = database.get_resume_by_token(token) if 0 < len(token) <= 64 else None
         if record is None:
@@ -199,6 +212,7 @@ def create_app(config=None):
 
     @app.route("/api/resumes/<int:resume_id>/comments", methods=["GET", "POST"])
     def comments(resume_id):
+        """List the discussion or post feedback after checking its target and review rules."""
         resume = existing_resume(resume_id)
         if request.method in ("GET", "HEAD"):
             return jsonify(database.list_comments(resume_id))
@@ -253,6 +267,7 @@ def create_app(config=None):
 
     @app.route("/api/comments/<int:comment_id>", methods=["GET", "PATCH", "DELETE"])
     def comment(comment_id):
+        """Read an accessible comment or let its author update or delete it."""
         record = existing_comment(comment_id)
         if request.method in ("GET", "HEAD"):
             if record["author_id"] != g.user["id"]:
@@ -271,6 +286,7 @@ def create_app(config=None):
 
     @app.route("/api/comments/<int:comment_id>/rating", methods=["PUT", "DELETE"])
     def rating(comment_id):
+        """Let the résumé owner set or remove a helpfulness rating on peer feedback."""
         rating_owner(comment_id)
         if request.method == "DELETE":
             database.delete_rating(comment_id, g.user["id"])
@@ -280,26 +296,31 @@ def create_app(config=None):
 
     @app.put("/api/comments/<int:comment_id>/specificity")
     def specificity(comment_id):
+        """Let the résumé owner record whether peer feedback was specific."""
         rating_owner(comment_id)
         return {"changed": database.save_specificity(comment_id, g.user["id"], binary_field("specific"))}
 
     @app.put("/api/comments/<int:comment_id>/applied")
     def applied(comment_id):
+        """Let the résumé owner mark whether they used a peer's suggestion."""
         rating_owner(comment_id)
         return {"changed": database.mark_applied(comment_id, binary_field("applied"))}
 
     @app.put("/api/comments/<int:comment_id>/exaggeration")
     def exaggeration(comment_id):
+        """Let the résumé owner flag peer feedback as exaggerated."""
         rating_owner(comment_id)
         return {"changed": database.flag_exaggeration(comment_id, binary_field("flagged"))}
 
     @app.get("/api/resumes/<int:resume_id>/ratings")
     def ratings(resume_id):
+        """Return the ratings for a résumé the caller can view."""
         existing_resume(resume_id)
         return jsonify(database.list_ratings(resume_id))
 
     @app.get("/api/reviewers/<int:user_id>")
     def reviewer(user_id):
+        """Return the reviewer's reputation or HTTP 404 if the account is missing."""
         if database.get_user_by_id(user_id) is None:
             abort(404)
         return jsonify(database.get_reputation(user_id))

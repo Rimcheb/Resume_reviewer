@@ -39,6 +39,7 @@ class DiscussionFixture:
     """A member, a peer and one unrated comment, with optional owner rating."""
 
     def setUp(self):
+        """Create a signed-in owner and peer with a résumé and one unrated comment."""
         local_app(self)
         with self.app.app_context():
             sqlite_storage.init_db()
@@ -49,11 +50,13 @@ class DiscussionFixture:
             self.comment = database.create_comment(self.resume["id"], self.peer["id"], "Add project details")
 
     def login(self, user_id):
+        """Replace the shared browser session with the given member’s session."""
         with self.client.session_transaction() as session:
             session.clear()
             session["user_id"] = user_id
 
     def rate_comment(self, helpful=1):
+        """Record the owner’s helpfulness choice on the fixture comment."""
         with self.app.app_context():
             database.save_rating(self.comment["id"], self.owner["id"], helpful)
 

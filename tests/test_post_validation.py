@@ -11,6 +11,7 @@ from backend import app, database, feedback_api, sqlite_storage
 
 class PostValidationTests(unittest.TestCase):
     def setUp(self):
+        """Seed a private résumé with peer feedback for browser and API validation checks."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         config = {
@@ -34,6 +35,7 @@ class PostValidationTests(unittest.TestCase):
         self.anonymous = self.web.test_client()
 
     def member(self, user_id):
+        """Return a browser signed in as the given member with access to the fixture résumé."""
         client = self.web.test_client()
         with client.session_transaction() as session:
             session["user_id"] = user_id
@@ -41,6 +43,7 @@ class PostValidationTests(unittest.TestCase):
         return client
 
     def post(self, client, path, fields):
+        """Submit a browser form and release the request resources after it returns."""
         page = client.get("/login")
         token = re.search(r'name="csrf_token" value="([^"]+)"', page.text)[1]
         response = client.post(path, data={"csrf_token": token, **fields})
@@ -49,6 +52,7 @@ class PostValidationTests(unittest.TestCase):
         return response
 
     def test_web_forms(self):
+        """Check browser form responses for empty, invalid, and oversized submissions."""
         # Actions with no required text can succeed with just the CSRF token.
         # Run destructive actions last, after checking the same records.
         cases = [
@@ -90,6 +94,7 @@ class PostValidationTests(unittest.TestCase):
                 self.assertEqual(self.post(client, path, {}).status_code, empty_status)
 
     def test_reply_and_revision_ids_outside_database_range(self):
+        """Reject out-of-range reply and revision IDs without adding comments."""
         for key in ("parent_id", "revision_id"):
             with self.subTest(key=key):
                 result = self.post(self.owner, "/resumes/1/comments",
@@ -100,6 +105,7 @@ class PostValidationTests(unittest.TestCase):
             self.assertEqual(len(database.list_comments(1)), 1)
 
     def test_unrepresentable_routes_are_missing_without_a_storage_error(self):
+        """Return 404 for route IDs outside the database’s supported range."""
         huge = "9" * 30
         for path in (f"/comments/{huge}/rating", f"/resumes/{huge}/edit"):
             with self.subTest(path=path):
@@ -107,6 +113,7 @@ class PostValidationTests(unittest.TestCase):
         self.assertEqual(self.owner.get(f"/reviewers/{huge}").status_code, 404)
 
     def test_empty_and_oversized_replies_preserve_the_original(self):
+        """Reject empty or oversized replies while keeping the original comment."""
         for text in ("", "x" * 5001):
             result = self.post(self.owner, "/resumes/1/comments", {"parent_id": "1", "comment": text})
             self.assertEqual(result.status_code, 400)
@@ -115,6 +122,7 @@ class PostValidationTests(unittest.TestCase):
             self.assertEqual(len(database.list_comments(1)), 1)
 
     def test_api_posts(self):
+        """Check API validation for malformed requests and routes that take no body."""
         client = self.api.test_client()
         headers = {"Authorization": "Bearer test", "X-User-ID": "1"}
         for path in ("/api/resumes", "/api/shared-resume", "/api/resumes/1/comments",
@@ -128,6 +136,7 @@ class PostValidationTests(unittest.TestCase):
                     self.assertEqual(result.status_code, 200 if rotate else expected)
 
     def test_api_comment_ids_outside_database_range(self):
+        """Return a client error for reply or revision IDs that exceed the database range."""
         client = self.api.test_client()
         headers = {"Authorization": "Bearer test", "X-User-ID": "1"}
         for key in ("parent_id", "revision_id"):

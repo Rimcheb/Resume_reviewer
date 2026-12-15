@@ -15,6 +15,7 @@ from backend.app import create_app
 
 class ReviewRollbackTests(unittest.TestCase):
     def setUp(self):
+        """Create a timed review fixture in a disposable SQLite database."""
         folder = self.enterContext(tempfile.TemporaryDirectory())
         app = create_app({
             "TESTING": True, "SECRET_KEY": "tests-only",
@@ -36,6 +37,7 @@ class ReviewRollbackTests(unittest.TestCase):
         session = sqlite_storage.get_db()
 
         def interrupt(transaction):
+            """Flush pending writes and raise the test error before the transaction commits."""
             transaction.flush()
             raise SQLAlchemyError("Interrupted before commit")
 
@@ -48,6 +50,7 @@ class ReviewRollbackTests(unittest.TestCase):
         self.assertFalse(session.in_transaction())
 
     def post_review(self):
+        """Save a review against the fixture’s current timer."""
         # Supply the seeded timer on builds that compare its exact start during the write.
         timing = {"review_seconds": 300}
         if "review_started_at" in inspect.signature(database.create_comment).parameters:
@@ -57,6 +60,7 @@ class ReviewRollbackTests(unittest.TestCase):
         )["id"]
 
     def test_failed_review_keeps_timer_and_does_not_award_credit(self):
+        """Roll back the review and credit together and leave the timer available for retry."""
         with self.fail_commit():
             self.post_review()
         self.assertEqual(database.list_comments(self.resume), [])
@@ -69,6 +73,7 @@ class ReviewRollbackTests(unittest.TestCase):
         self.assertIsNone(database.get_review_start(self.resume, self.reviewer))
 
     def test_failed_rating_change_preserves_score_until_retry(self):
+        """Keep the original rating and score after a failed save, then verify the retried change."""
         review = self.post_review()
         database.save_rating(review, self.owner, 1)
         database.save_specificity(review, self.owner, 1)
@@ -82,6 +87,7 @@ class ReviewRollbackTests(unittest.TestCase):
         self.assertEqual((score["total"], score["percentage"], score["specific"]), (1, 0, 1))
 
     def test_failed_withdrawal_preserves_review_rating_and_credit(self):
+        """Keep the review, rating, and credit if withdrawal fails and remove them on retry."""
         review = self.post_review()
         database.save_rating(review, self.owner, 1)
         with self.fail_commit():

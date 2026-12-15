@@ -10,6 +10,7 @@ from backend import database
 
 class StorageTests(unittest.TestCase):
     def test_failed_backup_leaves_no_file_and_can_be_retried(self):
+        """Clean up an incomplete backup so the same destination can be used on retry."""
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / 'source.sqlite'
             destination = Path(folder) / 'backup.sqlite'
@@ -40,6 +41,7 @@ class StorageTests(unittest.TestCase):
                 app.extensions['database_engine'].dispose()
 
     def test_explicit_initialization_preserves_existing_rows_and_constraints(self):
+        """Require explicit storage setup and keep existing records and constraints intact."""
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'db.sqlite'
             app=create_test_app({'TESTING':True,'SECRET_KEY':'test-only','DATABASE':str(path)})

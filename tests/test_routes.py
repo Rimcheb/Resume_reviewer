@@ -9,6 +9,7 @@ from backend import app, feedback_api
 
 class RouteReferenceTests(unittest.TestCase):
     def test_documented_methods_match_registered_routes(self):
+        """Compare the documented methods and paths with the registered web and feedback routes."""
         reference = Path(__file__).resolve().parents[1] / "docs" / "ROUTES.md"
         # Optional features can ship their own table with the route in the same PR.
         references = [reference, *sorted(reference.parent.glob("ROUTES_*.md"))]

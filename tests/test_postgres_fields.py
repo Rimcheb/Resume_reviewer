@@ -17,11 +17,13 @@ from backend.fields import ALIASES, CANONICAL, normalize_field, postgres_field
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_URL'), 'Set TEST_POSTGRES_URL for Postgres checks')
 class PostgresFieldTests(unittest.TestCase):
     def setUp(self):
+        """Connect to the configured Postgres test database and register engine cleanup."""
         self.url = make_url(os.environ['TEST_POSTGRES_URL'])
         self.engine = create_engine(self.url, hide_parameters=True)
         self.addCleanup(self.engine.dispose)
 
     def test_normalization_matches_python(self):
+        """Compare Postgres role normalization with the Python implementation."""
         labels = list(ALIASES) + list(CANONICAL)
         labels += [' SWE ', ' SOFTWARE\t ENGINEERING INTERN ', 'Data scientist internship',
                    'Unlisted role', 'SWE-not-real', '', '%', '_', ' ' * 101 + 'SWE']
@@ -32,11 +34,13 @@ class PostgresFieldTests(unittest.TestCase):
 
     @patch("backend.review_credits.FREE_POSTS", 5)
     def test_filter_happens_before_pagination(self):
+        """Confirm the role filter is applied before taking a page of results."""
         schema = f'test_feed_{uuid4().hex}'
         with self.engine.begin() as connection:
             connection.execute(CreateSchema(schema))
 
         def drop_schema():
+            """Remove the isolated schema used for the PostgreSQL feed test."""
             with self.engine.begin() as connection:
                 connection.execute(DropSchema(schema, cascade=True))
 
