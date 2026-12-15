@@ -28,6 +28,28 @@ class SubmissionTests(unittest.TestCase):
             self.assertEqual(row['content'],'First line\n<script>example</script>')
         self.assertEqual(self.app.test_client().get(response.location).status_code,302)
         self.assertEqual(self.client.get('/resumes/9999').status_code,404)
+
+    def test_head_leaves_the_submission_notice_for_the_next_get(self):
+        self.sign_in()
+        submitted = self.submit()
+        self.assertEqual(submitted.status_code, 303)
+        url = submitted.location
+
+        head = self.client.head(url)
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(head.data, b'')
+        self.assertTrue(head.cache_control.no_store)
+
+        notice = 'Resume submitted successfully.'
+        first_view = self.client.get(url)
+        self.assertEqual(first_view.status_code, 200)
+        self.assertIn(notice, first_view.get_data(as_text=True))
+        self.assertTrue(first_view.cache_control.no_store)
+
+        next_view = self.client.get(url)
+        self.assertEqual(next_view.status_code, 200)
+        self.assertNotIn(notice, next_view.get_data(as_text=True))
+
     def test_validation_keeps_draft_and_csrf_prevents_write(self):
         self.sign_in()
         for payload in ({'target_field':''},{'resume':' '},{'resume':'x'*20001},{'target_field':'x'*101},{'feedback_request':'x'*1001}):
