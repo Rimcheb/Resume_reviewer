@@ -80,7 +80,7 @@
     <script src="{{ url_for('static', filename='upload_limit.js') }}" defer></script>
     <button class="secondary-action" type="submit" aria-describedby="resume-file-note" formnovalidate
             formaction="{{ url_for('resumes.import_file', resume_id=resume.id) if resume else url_for('resumes.import_file') }}">Import file for review</button>
-    <p id="resume-file-note" class="note">Up to 2 MB. Importing fills the text box below.
+    <p id="resume-file-note" class="note">Up to {{ upload_size_label }}. Importing fills the text box below.
         Check and edit the text before saving. Only the text is saved.</p>
 
     </div>
@@ -115,7 +115,7 @@
         <div data-editor-surface></div>
     </div>
     {% endif %}
-    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ resume_limit }} characters.</p>
+    <p id="resume-note" class="note">Paste your text here or edit the imported text before saving. Up to {{ "{:,}".format(resume_limit) }} characters.</p>
     <button type="submit" formaction="{{ url_for('resumes.preview', resume_id=resume.id) if resume else url_for('resumes.preview') }}" formnovalidate>Preview résumé</button>
     </div>
     <button type="submit" aria-describedby="submission-audience">{{ "Save changes" if resume else "Submit Resume" }}</button>

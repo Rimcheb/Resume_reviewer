@@ -7,12 +7,25 @@ import subprocess
 import sys
 from threading import BoundedSemaphore
 
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024
-TOO_BIG = f"File too big. Upload something under {MAX_UPLOAD_BYTES // (1024 * 1024)} MB, or paste the text instead."
-MAX_RESULT_BYTES = 160000
+from backend import resume_limits
+
+MAX_RESULT_BYTES = 8 * resume_limits.RESUME_LIMIT  # Allow space for JSON escaping and the over-limit character.
 PARSE_TIMEOUT_SECONDS = 10
 # Per web process; do not queue unlimited document parsers behind a busy server.
 _PARSER_SLOTS = BoundedSemaphore(2)
+
+
+def upload_size_label():
+    """Show whole megabytes when exact and the byte count otherwise."""
+    megabytes, remainder = divmod(resume_limits.MAX_UPLOAD_BYTES, 1024 * 1024)
+    if remainder:
+        return f"{resume_limits.MAX_UPLOAD_BYTES:,} bytes"
+    return f"{megabytes} MB"
+
+
+def upload_size_error():
+    """Share the file limit message across browser and server checks."""
+    return f"File too big. Upload something under {upload_size_label()}, or paste the text instead."
 
 
 class UploadError(ValueError):
@@ -28,9 +41,9 @@ def extract_upload(upload):
     suffix = Path(upload.filename).suffix.lower()
     if suffix not in ('.pdf', '.docx'):
         return None
-    raw = upload.read(MAX_UPLOAD_BYTES + 1)
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise UploadError(TOO_BIG, 413)
+    raw = upload.read(resume_limits.MAX_UPLOAD_BYTES + 1)
+    if len(raw) > resume_limits.MAX_UPLOAD_BYTES:
+        raise UploadError(upload_size_error(), 413)
     if not raw:
         return None
     if not _PARSER_SLOTS.acquire(blocking=False):

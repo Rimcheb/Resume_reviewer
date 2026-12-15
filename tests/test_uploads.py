@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 from docx import Document
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
@@ -129,6 +130,15 @@ class UploadTests(unittest.TestCase):
         result = self.post(payload=output.getvalue())
         self.assertEqual(result.status_code, 400)
         self.assertIn('exceeds 20,000', result.get_data(as_text=True))
+
+    def test_extracted_text_error_uses_the_shared_limit(self):
+        """Report the shared character limit and keep the existing draft after a failed import."""
+        with patch('backend.resume_limits.RESUME_LIMIT', 1234):
+            with patch('backend.resumes.extract_upload', return_value='x' * 1235):
+                result = self.post(payload=b'file')
+        self.assertEqual(result.status_code, 400)
+        self.assertIn('The extracted résumé exceeds 1,234 characters.', result.text)
+        self.assertIn('Existing draft', result.text)
 
     def test_compressed_docx_expansion_is_bounded(self):
         """Reject a Word document whose decompressed archive exceeds the expansion limit."""
