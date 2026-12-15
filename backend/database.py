@@ -2,6 +2,13 @@
 from flask import current_app
 
 
+REVIEW_TIMER_NOT_READY = "review_timer_not_ready"
+
+
+class CommentRejected(Exception):
+    """The feedback service rejected the submitted comment fields."""
+
+
 def init_app(app):
     """Initialize the chosen backend once and keep it on this app."""
     backend = app.config["STORAGE_BACKEND"]
@@ -35,7 +42,7 @@ def update_review_fields(user_id, review_fields):
 
 
 def create_resume(user_id, content, target_field, feedback_request, share_token=None, *, content_format="plain"):
-    """Save validated submission fields and return a plain resume record."""
+    """Save a resume, or return None when the requested posting allowance is used up."""
     return current_app.extensions["feedback"].create_resume(
         user_id, content, target_field, feedback_request, share_token, content_format=content_format
     )
@@ -58,10 +65,12 @@ def list_resumes(user_id=None, target_field="", limit=10, offset=0, preferred_fi
     )
 
 
-def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *, revision_id=None, parent_id=None):
-    """Save validated comment text, with review time and the resume line it is about."""
+def create_comment(resume_id, author_id, content, review_seconds=None, line_number=None, line_text=None, *,
+                   revision_id=None, parent_id=None, review_started_at=None):
+    """Save the comment, or return None if the checked review timer ended."""
     return current_app.extensions["feedback"].create_comment(
-        resume_id, author_id, content, review_seconds, line_number, line_text, revision_id=revision_id, parent_id=parent_id
+        resume_id, author_id, content, review_seconds, line_number, line_text,
+        revision_id=revision_id, parent_id=parent_id, review_started_at=review_started_at,
     )
 
 

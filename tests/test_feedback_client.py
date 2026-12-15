@@ -6,10 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from flask import g
+
 from app_fixtures import create_test_app
+from backend import database
+from backend.comments import resume_version
 from backend.feedback_client import FeedbackClient
 
 
@@ -20,9 +23,81 @@ class FeedbackClientTests(unittest.TestCase):
         self.app = create_test_app({'TESTING': True, 'DATABASE_URL': None,
                                'DATABASE': str(Path(folder.name) / 'web.sqlite'),
                                'SECRET_KEY': 'test-web-key', 'FEEDBACK_API_KEY': 'test-api-key',
-                               'FEEDBACK_API_URL': 'http://feedback:10000', 'SESSION_COOKIE_SECURE': False})
+                               'FEEDBACK_API_URL': 'http://feedback:10000', 'SESSION_COOKIE_SECURE': False,
+                               'WTF_CSRF_ENABLED': False})
         self.addCleanup(self.app.extensions['database_engine'].dispose)
         self.app.test_cli_runner().invoke(args=['init-db'])
+
+    def comment_form(self, *, peer=False):
+        with self.app.app_context():
+            user = database.create_user('author@example.com', 'unused', 'Author')
+        resume = {'id': 3, 'user_id': user['id'] + int(peer), 'content': 'First line\nOld line',
+                  'target_field': 'Research', 'share_token': None}
+        web = self.app.test_client()
+        with web.session_transaction() as session:
+            session['user_id'] = user['id']
+        return web, resume
+
+    def post_comment(self, web, fields, *responses):
+        results = [io.BytesIO(json.dumps(value).encode()) if isinstance(value, dict) else value
+                   for value in responses]
+        with patch('backend.feedback_client.urlopen', side_effect=results):
+            return web.post('/resumes/3/comments', data=fields)
+
+    def comment_error(self, status, body=b'{"error":"Bad Request"}'):
+        return HTTPError('http://feedback:10000/api/resumes/3/comments', status, 'Rejected',
+                         None, io.BytesIO(body))
+
+    def test_rejected_owner_followup_keeps_the_draft_without_a_timer_prompt(self):
+        web, resume = self.comment_form()
+        draft = {'comment': 'Please clarify the next steps.'}
+        for body in (b'{"error":"Bad Request"}', b'not JSON'):
+            with self.subTest(body=body):
+                response = self.post_comment(web, draft, resume, self.comment_error(400, body))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(draft['comment'], response.text)
+                self.assertIn('Check your comment and try posting this draft again.', response.text)
+                self.assertNotIn('Your review may already be posted.', response.text)
+                self.assertNotIn('Open the resume in a new tab', response.text)
+
+    def test_changed_line_refreshes_the_form_and_allows_a_corrected_retry(self):
+        web, resume = self.comment_form()
+        current_resume = {**resume, 'content': 'Updated first line'}
+        draft = {'comment': 'Please clarify the next steps.', 'line': '2', 'version': resume_version(resume)}
+        response = self.post_comment(web, draft, resume, self.comment_error(400), current_resume)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(draft['comment'], response.text)
+        self.assertIn('The resume changed while you were posting.', response.text)
+        self.assertIn(f'name="version" value="{resume_version(current_resume)}"', response.text)
+        self.assertIn('max="1" value=""', response.text)
+        self.assertIn('target="_blank" rel="noopener">Open the resume in a new tab', response.text)
+        self.assertNotIn('Your review may already be posted.', response.text)
+
+        corrected = {**draft, 'line': '1', 'version': resume_version(current_resume)}
+        retried = self.post_comment(web, corrected, current_resume, {'id': 17})
+        self.assertEqual((retried.status_code, retried.location), (303, '/resumes/3#comment-17'))
+
+    def test_only_review_timer_errors_remove_the_countdown_and_suggest_reopening(self):
+        web, resume = self.comment_form(peer=True)
+        draft = {'line': '1', 'clarity': 'My review draft', 'formatting': 'Use shorter headings.',
+                 'role_fit': 'Mention the intended role.', 'top_changes': 'Lead with your result.'}
+        cases = (
+            (400, b'{"error":"Bad Request"}', False),
+            (400, b'{"code":"review_timer_not_ready"}', True),
+            (409, b'{"error":"Conflict"}', True),
+        )
+        for status, body, stale in cases:
+            with self.subTest(status=status, body=body):
+                reply = self.comment_error(status, body)
+                # A generic rejection refreshes the current line before rendering the draft.
+                replies = (resume, reply) if stale else (resume, reply, resume)
+                with patch('backend.database.get_review_start', return_value=100):
+                    response = self.post_comment(web, draft, *replies)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(draft['clarity'], response.text)
+                self.assertEqual('Your review may already be posted.' in response.text, stale)
+                self.assertEqual('target="_blank" rel="noopener">Open the resume in a new tab' in response.text, stale)
+                self.assertEqual('id="review-timer"' in response.text, not stale)
 
     def test_service_identity_comes_from_session_not_supplied_author(self):
         with self.app.test_request_context('/', headers={'X-User-ID': '9999'}):
@@ -35,9 +110,19 @@ class FeedbackClientTests(unittest.TestCase):
             self.assertEqual(json.loads(sent.data), {'content': 'Useful advice'})
             self.assertEqual(sent.full_url, 'http://feedback:10000/api/resumes/3/comments')
 
+    def test_comment_request_sends_reply_context_and_leaves_timing_to_the_api(self):
+        with self.app.test_request_context('/'):
+            g.user = {'id': 7}
+            client = self.app.extensions['feedback']
+            with patch('backend.feedback_client.urlopen', return_value=io.BytesIO(b'{"id": 1}')) as send:
+                client.create_comment(3, 7, 'A reply', 360, 1, 'Old line',
+                                      revision_id=2, parent_id=5, review_started_at=12345)
+            self.assertEqual(json.loads(send.call_args.args[0].data), {
+                'content': 'A reply', 'parent_id': 5, 'revision_id': 2, 'line_number': 1, 'line_text': 'Old line',
+            })
+
     def test_outage_marks_web_unready_and_returns_a_plain_retryable_page(self):
         web = self.app.test_client()
-        from backend import database
         with self.app.app_context():
             user = database.create_user('test@example.com', 'unused', 'Test')
         with web.session_transaction() as session:
